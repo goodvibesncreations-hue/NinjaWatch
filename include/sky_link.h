@@ -7,12 +7,13 @@
 // asks the feed for the aircraft within the radar's range every REFRESH_MS.
 // Leaving the screen gives the radio back to the detector.
 //
-// The default feed is ADSB.lol over HTTPS (openly licensed, ODbL: credit it).
-// A TLS handshake wants about 40 KB of heap in one piece; the CYD has that
-// only with its detector paused, and only most of the time -- the screen says
-// so when it does not. "SKY FEED http://host[:port][/path]" on the console
-// points the board at a plain-HTTP feed instead: a local readsb/dump1090
-// (".../data/aircraft.json") or a proxy in front of an aggregator.
+// The default feed is ADSB.lol (openly licensed, ODbL: credit it): over HTTPS
+// on the boards with room for a TLS client, over plain HTTP on the classic
+// ESP32 (the 4 MB CYDs), whose app slots have no room for one. A feed that
+// only answers HTTPS shows FEED WANTS HTTPS there. "SKY FEED
+// http://host[:port][/path]" on the console points the board at another
+// plain-HTTP feed: a local readsb/dump1090 (".../data/aircraft.json") or a
+// proxy in front of an aggregator.
 //
 // RECEIVER. A 1090 MHz ADS-B module's serial output (AVR raw or SBS-1) on the
 // CYD's P3 connector, GPIO35 (CN1's GPIO27 on a cyd-gps build, whose GPS has

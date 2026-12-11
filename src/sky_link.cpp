@@ -11,10 +11,21 @@
 #include <strings.h>
 #include <new>
 
+// HTTPS for the feed: everywhere but the classic ESP32. Its 4 MB boards (the
+// CYDs) have two 1.9 MB app slots and the TLS client is ~120 KB more than
+// either has left, so there the feed is plain HTTP (see sky_link.h).
+#if defined(ARDUINO_ARCH_ESP32) && !defined(CONFIG_IDF_TARGET_ESP32) && !defined(SKY_NO_TLS)
+#define SKY_TLS 1
+#else
+#define SKY_TLS 0
+#endif
+
 #if defined(ARDUINO_ARCH_ESP32)
 #include <WiFi.h>
 #include <WiFiClient.h>
+#if SKY_TLS
 #include <WiFiClientSecure.h>
+#endif
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -51,7 +62,11 @@ Sky::Source s_source = Sky::Source::OFF;
 uint16_t    s_range  = 25;
 bool        s_homeSaved = false;
 int32_t     s_homeLat7 = 0, s_homeLon7 = 0;
+#if SKY_TLS
 char        s_feed[96] = "https://api.adsb.lol";
+#else
+char        s_feed[96] = "http://api.adsb.lol";
+#endif
 uint32_t    s_baud = 0;                // 0: search
 bool        s_open = false;
 bool        s_demo = false;
@@ -229,8 +244,16 @@ void worker(void*) {
         s_taskDone = true; vTaskDelete(nullptr); return;
     }
     WiFiClient plain;
+#if SKY_TLS
     WiFiClientSecure* sec = nullptr;
+#endif
     Client* c = &plain;
+#if !SKY_TLS
+    if (u.tls) {
+        setErr("NO HTTPS ON THIS BOARD: SKY FEED http://...");
+        s_taskDone = true; vTaskDelete(nullptr); return;
+    }
+#else
     if (u.tls) {
         // A handshake wants ~40 KB in one piece; short of that it fails part
         // way and leaves the heap in pieces, so it is not tried at all.
@@ -247,6 +270,7 @@ void worker(void*) {
         sec->setHandshakeTimeout(12);
         c = sec;
     }
+#endif
     bool ok = false;
     if (!c->connect(u.host, u.port)) {
         setErr(u.tls ? "COULD NOT REACH FEED (TLS)" : "COULD NOT REACH FEED");
@@ -297,6 +321,10 @@ void worker(void*) {
                 s_feedCount = fp->aircraft();
                 s_feedOkMs = millis();
                 s_feedErr[0] = 0;
+            } else if (s_feedHttp >= 300 && s_feedHttp < 400 && !u.tls) {
+                char e[40];
+                snprintf(e, sizeof e, "FEED WANTS HTTPS (HTTP %d)", s_feedHttp);
+                setErr(e);
             } else if (s_feedHttp) {
                 char e[40];
                 snprintf(e, sizeof e, "FEED SAID HTTP %d", s_feedHttp);
@@ -308,7 +336,9 @@ void worker(void*) {
         }
         c->stop();
     }
+#if SKY_TLS
     delete sec;
+#endif
     Serial.printf("[sky] feed %s in %lu ms: %u aircraft%s%s\n", ok ? "ok" : "failed",
                   (unsigned long)(millis() - t0), (unsigned)s_feedCount, s_feedErr[0] ? ", " : "", s_feedErr);
     s_taskDone = true;
@@ -369,7 +399,7 @@ void feedTick(uint32_t now) {
     if (!Sky::home(la, lo)) { setErr("NO HOME LOCATION"); s_nextFetchMs = now + 2000; return; }
     s_nextFetchMs = now + REFRESH_MS;
     s_taskDone = false;
-    const bool tls = !strncasecmp(s_feed, "https://", 8);
+    const bool tls = SKY_TLS && !strncasecmp(s_feed, "https://", 8);
     if (xTaskCreatePinnedToCore(worker, "skyfeed", tls ? 9216 : 6144, nullptr, 1, &s_task, 1) != pdPASS) {
         s_task = nullptr;
         setErr("LOW MEMORY");
