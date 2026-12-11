@@ -1,5 +1,6 @@
 // SquachWatch-CYD — wall-clock time. See clock.h.
 #include "clock.h"
+#include "sky_link.h"
 #include "december.h"
 #if defined(MEOWKIT)
 #include "meowkit_board.h"   // MEOW: the board's expander and power chip, read back
@@ -827,6 +828,8 @@ void pollSerial() {
 #endif
         if (strcasecmp(line, "RADIO TEST") == 0) { g_consoleRadioTest = !g_consoleRadioTest; Serial.printf("[radio] bench test %s\n", g_consoleRadioTest ? "ON: cycling on the cable, screen or not" : "OFF"); continue; }
         if (strcasecmp(line, "PMU") == 0)    { g_consolePmu = true; continue; }
+        // NinjaWatch: SKY, SKY HOME lat lon, SKY SOURCE, SKY RANGE, SKY FEED, SKY BAUD, SKY DEMO.
+        if (SkyLink::console(line)) continue;
         if (strcasecmp(line, "GPS") == 0)    { g_consoleGps = 1; continue; }
         if (strcasecmp(line, "GPS OFF") == 0) { g_consoleGps = 2; continue; }
         if (strcasecmp(line, "GPS STATUS") == 0) { g_consoleGps = 3; continue; }

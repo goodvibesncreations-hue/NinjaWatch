@@ -103,6 +103,9 @@ UI_SRCS  := $(SRC)/theme.cpp \
             $(SRC)/notices.cpp \
             $(SRC)/ui_dex.cpp \
             $(SRC)/ui_cryptid_guide.cpp \
+            $(SRC)/sky.cpp \
+            $(SRC)/sky_link.cpp \
+            $(SRC)/ui_sky.cpp \
             $(SRC)/detection_info.cpp \
             $(SRC)/info_card.cpp \
             $(SRC)/device_info.cpp \

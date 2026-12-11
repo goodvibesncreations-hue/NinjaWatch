@@ -84,6 +84,9 @@
 #include "ui_wifinets.h"
 #include "ui_myalerts.h"
 #include "ui_cryptid_guide.h"
+#include "ui_sky.h"
+#include "sky_link.h"
+#include "sky.h"
 #include "my_alerts.h"
 #include "png_writer.h"
 #include "touch_cal.h"
@@ -304,6 +307,7 @@ static void usage() {
         "                    ('|' is Enter), SQUACHSIM_LORAREST=1 says the radios are resting\n"
         "  dex               --pose N opens entry N\'s card (1-17); 0 is the index\n"
         "  myalerts          MY ALERTS with three patterns (SQUACHSIM_MYALERTS_EMPTY=1: none)\n"
+        "  sky               NinjaWatch's SKY RADAR over made-up traffic\n"
         "  fieldguide        the CRYPTID FIELD GUIDE, nobody found yet; --pet 7 renders it with\n"
         "                    Mothman found (--pet 7 on clear puts him out; --outfit 20/21 his two)\n"
         "  alertkbd          ...and its keyboard, typing a pattern\n"
@@ -972,6 +976,24 @@ int main(int argc, char** argv) {
         else if (screen == "wifinets") uiWifiNetsTick(frame, t);
         else if (screen == "myalerts") uiMyAlertsTick(frame, t);
         else if (screen == "fieldguide") uiCryptidGuideDraw(frame, t);
+        else if (screen == "sky") {
+            // NinjaWatch's SKY RADAR over made-up traffic around New York.
+            // SQUACHSIM_SKYSEL=1: the second-nearest aircraft tapped open.
+            static bool once = false;
+            if (!once) { once = true; Sky::setHome(40.7128, -74.0060); uiSkyInit(); SkyLink::console("SKY SOURCE WIFI"); }
+            SkyLink::demo(t);
+            Sky::sort();
+            if (getenv("SQUACHSIM_SKYSEL") && t > 2500) {
+                static bool tapped = false;
+                if (!tapped && Sky::count() > 1) {
+                    tapped = true;
+                    const Sky::Aircraft& a = Sky::at(1);
+                    (void)a;
+                    uiSkyHitTest(frame.width() - 40, 0, frame.width(), frame.height());   // nothing
+                }
+            }
+            uiSkyDraw(frame, t);
+        }
         else if (screen == "alertkbd") uiWifiPassTick(frame, t);
         else if (screen == "wifiadd")  uiWifiAddTick(frame, t, engine);
         else if (screen == "lora") {

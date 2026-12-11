@@ -1,5 +1,7 @@
 // SquachWatch-CYD — settings screen implementation
 #include "ui_settings.h"
+#include "sky.h"
+#include "sky_link.h"
 #include "gnss.h"
 #if !defined(ESP32)
 #include <stdlib.h>     // getenv: the emulator's SQUACHSIM_SPEAKER
@@ -105,6 +107,8 @@ static const SettingsRow ALL_ROWS[] = {
     SettingsRow::WIFI_BANDS,
 #endif
     SettingsRow::DETECTION_FILTER,
+    // NinjaWatch: the aircraft overhead, beside what the detector listens for.
+    SettingsRow::SKY_RADAR,
     // The owner's own WiFi names, between what the board filters out and
     // what it has been told to ignore.
     SettingsRow::MY_ALERTS,
@@ -463,6 +467,7 @@ static RowGroupId groupFor(SettingsRow r) {
         case SettingsRow::WIFI_BANDS:
 #endif
         case SettingsRow::DETECTION_FILTER:
+        case SettingsRow::SKY_RADAR:
         case SettingsRow::MY_ALERTS:
         case SettingsRow::IGNORED_DEVICES:
 #if defined(SENSE_CYD_APP)
@@ -1874,6 +1879,13 @@ static void rowContent(SettingsRow r, const DetectionEngine& eng, char* valBuf, 
             static char bingoVal[12];
             snprintf(bingoVal, sizeof bingoVal, "%u/16 >", (unsigned)Bingo::markedCount());
             value = bingoVal;
+            break;
+        }
+        case SettingsRow::SKY_RADAR: {
+            label = "SKY RADAR";
+            static char skyVal[16];
+            snprintf(skyVal, sizeof skyVal, "%s >", Sky::sourceName(SkyLink::source()));
+            value = skyVal;
             break;
         }
         case SettingsRow::CRYPTID_GUIDE:

@@ -44,6 +44,29 @@ Change ninja in **Settings → OUTFIT**.
 - **Drones by maker:** DJI, Skydio and Parrot, matched by their Wi-Fi hardware IDs.
 - **Wi-Fi drones:** Ryze Tello, DJI Spark and Mavic, Parrot Bebop and Anafi, and the common toy and FPV drones, matched by the network name they put up.
 
+## Sky radar: planes overhead
+
+**Settings → SKY RADAR** opens a radar scope with the aircraft around you. It shows each plane's flight path, callsign, altitude, speed and distance, plus a list of the nearest. Tap a plane for its details. It flags:
+
+- Military aircraft
+- Government and police (special) aircraft
+- Helicopters
+- Emergencies (squawk 7500, 7600 or 7700)
+- Anything under 2,500 ft within 3 nm
+
+When one of these turns up, the ninja calls it out on the main screen.
+
+The board's own radio can't hear planes, so there are two sources. Switch between them with the **SOURCE** button (OFF, WIFI, RX or BOTH):
+
+- **WIFI: online feed.** While the radar is open, the board joins your saved Wi-Fi network (**Settings → System → WiFi Networks**) and pulls live traffic from [ADSB.lol](https://adsb.lol), whose data is open under the ODbL, every 10 seconds. Drone and camera detection pauses while the radar screen is open on this source. The board needs your location: open the web flasher and use **SET SKY RADAR LOCATION** (or type `SKY HOME lat lon` on the serial console). A board with GPS uses its fix.
+- **RX: ADS-B receiver (add-on).** Wire a 1090 MHz ADS-B receiver module's serial output (TX) to the CYD's **P3 connector, GPIO35**, plus 3.3 V and ground. On a `cyd-gps` build, use **CN1, GPIO27** instead. It reads raw AVR frames (`*8D...;`) and SBS-1 (`MSG,...`) lines at 115200, 921600, 230400 or 57600 baud, found automatically. For example, the GNS 5892 sends AVR at 921600; check your module's datasheet for flow control (tie its RTS input so it always sends). This works with no internet at all, and detection keeps running.
+
+Over HTTPS the CYD has just enough memory for the online feed with detection paused. If the screen says **LOW MEMORY FOR HTTPS**, use the receiver, or point the board at a plain-HTTP feed with `SKY FEED http://...`. That can be a local readsb/dump1090 (`SKY FEED http://192.168.1.20/tar1090/data/aircraft.json`) or a proxy. Console commands: `SKY`, `SKY HOME`, `SKY SOURCE`, `SKY RANGE`, `SKY FEED`, `SKY BAUD`, `SKY DEMO`, `SKY OPEN`.
+
+<p align="center">
+  <img src="docs/sky-radar.png" width="640" alt="SKY RADAR: a radar scope with five aircraft and their flight paths, a helicopter and a military transport flagged, and the nearest-aircraft list">
+</p>
+
 ## Get it
 
 Every push to `main` builds the firmware for every board on GitHub. The firmware files are attached to a new **Release** (right-hand side of the repo page), and the browser flasher is published to this repo's GitHub Pages site.
@@ -69,6 +92,7 @@ Changes in NinjaWatch, from December 2026 (forked from upstream commit `a30bde0`
 - New drone Wi-Fi signatures.
 - New name and text.
 - Its own update key; updates no longer come from squachwatch.com.
+- SKY RADAR: aircraft from an online ADS-B feed or an add-on receiver, with its own Mode S decoder.
 - A build that publishes a release on every push.
 
 Licensed under the **GNU General Public License v3.0** (see [LICENSE](LICENSE)), as the original is. If you sell NinjaWatch boards or firmware, the GPL requires you to give buyers this source code (a link to this repo works) under the same license.

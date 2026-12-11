@@ -906,6 +906,11 @@
       <div class="identify-result" id="clockResult"></div>
     </div>
     <div class="identify-row">
+      <button id="skyHomeBtn" class="identify-btn">[ SET SKY RADAR LOCATION ]</button>
+      <p class="tool-desc">Sends where you are to the board, so SKY RADAR knows which sky is yours. Your location goes only to the board over this cable. Or type it: <input type="text" id="skyLat" placeholder="lat" size="8" style="width:6em"> <input type="text" id="skyLon" placeholder="lon" size="8" style="width:6em"></p>
+      <div class="identify-result" id="skyHomeResult"></div>
+    </div>
+    <div class="identify-row">
       <button id="packBtn" class="identify-btn">[ ADD ART PACKS ]</button>
       <p class="tool-desc">Puts the art packs (ALLEY CAT and friends) on the board's SD card over this cable. No card reader needed. 2.8in CYDs with a card in.</p>
       <div class="identify-result" id="packResult"></div>
@@ -2531,6 +2536,72 @@
       try { if (port) await port.close(); } catch (e4) {}
       wigleKeyBtn.disabled = false;
     }
+  }
+
+  // ---- NinjaWatch: SKY RADAR's home location over the cable ---------------
+  // The browser's own location (asked once), or the two boxes if filled in;
+  // sent as SKY HOME lat lon, the board's console command. Nothing else
+  // leaves the page.
+  var skyHomeBtn = document.getElementById('skyHomeBtn');
+  var skyHomeResult = document.getElementById('skyHomeResult');
+  function skySay(t, err) { skyHomeResult.className = 'identify-result' + (err ? ' err' : ''); skyHomeResult.textContent = t; }
+  function skyWhere() {
+    var la = parseFloat((document.getElementById('skyLat').value || '').trim());
+    var lo = parseFloat((document.getElementById('skyLon').value || '').trim());
+    if (isFinite(la) && isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) return Promise.resolve({ la: la, lo: lo });
+    return new Promise(function (ok, no) {
+      if (!navigator.geolocation) { no(new Error('this browser cannot share a location: type it in the two boxes')); return; }
+      navigator.geolocation.getCurrentPosition(function (p) { ok({ la: p.coords.latitude, lo: p.coords.longitude }); },
+        function () { no(new Error('the location was not shared: allow it, or type it in the two boxes')); },
+        { enableHighAccuracy: false, timeout: 20000, maximumAge: 600000 });
+    });
+  }
+  async function sendSkyHome() {
+    skyHomeBtn.disabled = true;
+    var port, reader, writer;
+    try {
+      skySay('Finding where you are...');
+      var w = await skyWhere();
+      var line = 'SKY HOME ' + w.la.toFixed(4) + ' ' + w.lo.toFixed(4);
+      skySay('Pick the board’s port...');
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: isNativeUsb(port) ? 115200 : 2000000, bufferSize: 16384 });
+      try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}
+      var enc = new TextEncoder(), dec = new TextDecoder();
+      reader = port.readable.getReader();
+      async function ask() {
+        writer = port.writable.getWriter();
+        await writer.write(enc.encode('\n' + line + '\n'));
+        writer.releaseLock(); writer = null;
+      }
+      await ask();
+      var text = '', t0 = Date.now(), asked = 1, sentAt = Date.now(), m = null;
+      while (!m) {
+        var chunk = await Promise.race([reader.read(), new Promise(function (r) { setTimeout(function () { r({ done: false, value: null }); }, 400); })]);
+        if (chunk.done) break;
+        if (chunk.value) text += dec.decode(chunk.value, { stream: true });
+        m = /\[sky\] home set: ([^\r\n]*)/.exec(text);
+        if (m) break;
+        // Opening the port can restart the board: ask again once it is up.
+        if (text.indexOf('[frame]') >= 0 && Date.now() - sentAt > 4000 && asked < 3) { text = ''; sentAt = Date.now(); asked++; await ask(); }
+        if (text.length > 20000) text = text.slice(-4000);
+        if (Date.now() - t0 > 60000) throw new Error('the board did not answer. Is it running NinjaWatch?');
+        skySay('Giving the board your location...');
+      }
+      if (!m) throw new Error('the board went quiet');
+      skySay('DONE: SKY RADAR is centred on ' + m[1] + '. Open it from SETTINGS > SKY RADAR.');
+    } catch (err) {
+      skySay('Couldn’t set it: ' + (err && err.message ? err.message : 'unknown error'), true);
+    } finally {
+      try { if (writer) writer.releaseLock(); } catch (e2) {}
+      try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e3) {}
+      try { if (port) await port.close(); } catch (e4) {}
+      skyHomeBtn.disabled = false;
+    }
+  }
+  if (skyHomeBtn) {
+    if (!('serial' in navigator)) { skyHomeBtn.disabled = true; skyHomeBtn.textContent = '[ SET LOCATION ] (needs Chrome or Edge on a computer)'; }
+    else skyHomeBtn.addEventListener('click', sendSkyHome);
   }
 
   async function identifyBoard() {

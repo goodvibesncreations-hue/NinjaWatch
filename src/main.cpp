@@ -188,6 +188,8 @@ static void cydGpsTick(uint32_t now);
 #include "dex.h"
 #include "ui_dex.h"
 #include "ui_cryptid_guide.h"
+#include "ui_sky.h"      // NinjaWatch: SKY RADAR
+#include "sky_link.h"
 #include "regulars.h"
 #include "places.h"
 #include "notices.h"
@@ -4789,6 +4791,49 @@ static void enterNudge() {
     uiNudgeInit(*canvas, s_nudge.from, s_nudge.ver, NUDGE_COUNT_S, transitionStart);
 }
 
+// ---- SKY RADAR (NinjaWatch) --------------------------------------------------
+// The WiFi feed needs the radio: while the screen is up with a WiFi source the
+// detector lends it, the way HUMAN SENSING and a WiFi update do, and gets it
+// back however the screen is left -- skyTick() notices a state that is no
+// longer SKY and tidies up, so an alert or a lock that takes the screen away
+// cannot leave the board joined and deaf.
+static bool s_skyOpen = false, s_skyRadio = false;
+
+static void skyRadio(bool want) {
+    if (want && !s_skyRadio) { engine.startUpdateRadio(); s_skyRadio = true; }
+    else if (!want && s_skyRadio) { engine.stopUpdateRadio(); s_skyRadio = false; }
+}
+
+static void enterSky() {
+    state = AppState::SKY;
+    transitionStart = millis();
+    lastTouch = transitionStart;
+    uiSkyInit();
+    skyRadio(SkyLink::wantsWifi());
+    SkyLink::openScreen();
+    s_skyOpen = true;
+}
+
+static void skyTick(uint32_t now) {
+    SkyLink::tick(now);
+    if (state != AppState::BOOT && state != AppState::SKY && SkyLink::takeOpenRequest()) enterSky();
+    if (s_skyOpen && state != AppState::SKY) {
+        SkyLink::closeScreen();
+        skyRadio(false);
+        s_skyOpen = false;
+    }
+    // A notable aircraft while the main screen is up: a toast, and the ninja says so.
+    if (state == AppState::CLEAR) {
+        char head[16], sub[48];
+        if (SkyLink::takeAlert(head, sizeof head, sub, sizeof sub, now)) {
+            Theme::showToast(head, sub, Theme::AMBER, 4000);
+            char line[72];
+            snprintf(line, sizeof line, "Eyes up! %s overhead: %s", head, sub);
+            Squachy::announce(line);
+        }
+    }
+}
+
 static void enterBingo() {
     state = AppState::BINGO;
     transitionStart = millis();
@@ -7669,6 +7714,7 @@ void setup() {
     wardriveBegin();
 #endif
     Encounters::begin();
+    SkyLink::begin();   // NinjaWatch: SKY's settings, and the receiver if one is chosen
 #if SQW_WIGLE_UPLOAD
     // The upload pauses the radios the way a WiFi update does.
     WigleUp::begin();
@@ -9289,6 +9335,7 @@ void loop() {
     Clock::pollSerial();
     runtimeTick(millis());
     Encounters::runTick(millis());      // running time towards the next free roll
+    skyTick(millis());                  // NinjaWatch: the aircraft overhead
 #if defined(ESP32) && !defined(TWATCH_S3)
 #if SQW_BOOT_BTN
     bootButtonTick(millis());
@@ -10539,6 +10586,27 @@ void loop() {
                 // it wants the board back, not another list.
                 if (uiBingoHitTest(*canvas, tp.x, tp.y, tft.width(), tft.height()) == BingoTap::BACK)
                     goHome();
+            }
+            break;
+        }
+        case AppState::SKY: {
+            drawTwoBand([&](TFT_eSPI& t, bool) { uiSkyDraw(t, now); });
+            if (touchJustDown && now - lastTouch > TOUCH_DEBOUNCE_MS) {
+                lastTouch = now;
+                switch (uiSkyHitTest(tp.x, tp.y, tft.width(), tft.height())) {
+                    case SkyTap::BACK:  goHome(); break;    // skyTick() gives the radio back
+                    case SkyTap::RANGE: SkyLink::cycleRange(); break;
+                    case SkyTap::SOURCE:
+                        SkyLink::cycleSource();
+                        // The radio follows the source: lent for WIFI and BOTH only.
+                        if (SkyLink::wantsWifi() != s_skyRadio) {
+                            SkyLink::closeScreen();
+                            skyRadio(SkyLink::wantsWifi());
+                            SkyLink::openScreen();
+                        }
+                        break;
+                    default: break;
+                }
             }
             break;
         }
@@ -12296,6 +12364,7 @@ void loop() {
                         case SettingsRow::VIEW_DIARY:   enterDiary(); break;
                         case SettingsRow::BINGO:        enterBingo(); break;
                         case SettingsRow::DEX:          enterDex(); break;
+                        case SettingsRow::SKY_RADAR:    enterSky(); break;
                         case SettingsRow::CRYPTID_GUIDE:
                             state = AppState::CRYPTID_GUIDE;
                             transitionStart = now;

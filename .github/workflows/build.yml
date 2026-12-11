@@ -13,7 +13,7 @@ name: Build
 
 on:
   push:
-    branches: [master]
+    branches: ["dev/**"]   # NinjaWatch: a dev/ branch builds every board without releasing
     # Documentation and release notes cannot break a build, and the tag
     # workflow covers the release path already.
     paths-ignore:
