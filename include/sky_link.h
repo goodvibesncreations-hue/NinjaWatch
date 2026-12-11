@@ -27,7 +27,7 @@
 
 namespace SkyLink {
 
-constexpr uint32_t REFRESH_MS = 10000;
+constexpr uint32_t REFRESH_MS = 30000;   // ADSB.lol: 500 requests a day without a key
 
 void begin();                    // load settings; start the receiver if chosen
 void tick(uint32_t nowMs);       // every loop: receiver, home, feed, expiry

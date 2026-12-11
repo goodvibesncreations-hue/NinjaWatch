@@ -325,6 +325,9 @@ void worker(void*) {
                 char e[40];
                 snprintf(e, sizeof e, "FEED WANTS HTTPS (HTTP %d)", s_feedHttp);
                 setErr(e);
+            } else if (s_feedHttp == 429) {
+                setErr("FEED'S DAILY LIMIT USED UP");
+                s_nextFetchMs = millis() + 15 * 60 * 1000UL;
             } else if (s_feedHttp) {
                 char e[40];
                 snprintf(e, sizeof e, "FEED SAID HTTP %d", s_feedHttp);
