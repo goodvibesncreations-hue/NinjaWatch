@@ -35,9 +35,9 @@ constexpr uint8_t SAID_N = 32;
 Said     s_said[SAID_N] = {};
 uint8_t  s_saidNext = 0;
 
-constexpr double PI = 3.14159265358979323846;
-inline double rad(double d) { return d * PI / 180.0; }
-inline double deg(double r) { return r * 180.0 / PI; }
+constexpr double K_PI = 3.14159265358979323846;
+inline double rad(double d) { return d * K_PI / 180.0; }
+inline double deg(double r) { return r * 180.0 / K_PI; }
 
 void copyTrim(char* out, size_t cap, const char* in, size_t n) {
     size_t k = 0;
@@ -256,9 +256,9 @@ int cprNL(double lat) {
     if (fabs(lat - 87.0) < 1e-9) return 2;
     if (lat > 87.0) return 1;
     const double nz = 15.0;
-    const double a = 1.0 - cos(PI / (2.0 * nz));
-    const double b = cos(PI / 180.0 * lat);
-    return (int)floor(2.0 * PI / acos(1.0 - a / (b * b)));
+    const double a = 1.0 - cos(K_PI / (2.0 * nz));
+    const double b = cos(K_PI / 180.0 * lat);
+    return (int)floor(2.0 * K_PI / acos(1.0 - a / (b * b)));
 }
 
 bool cprGlobal(uint32_t latE, uint32_t lonE, uint32_t latO, uint32_t lonO,
