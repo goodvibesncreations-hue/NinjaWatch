@@ -106,8 +106,8 @@ bool    batCharging = false, batUsb = false;
 uint16_t batMv = 0;
 uint32_t batAt = 0;
 
-const esp_partition_t* other = nullptr;
-bool otherLooked = false;
+const esp_partition_t* nextSlot = nullptr;   // the program a triple-click boots next
+bool nextLooked = false;
 
 inline uint16_t wireOf(uint16_t c) { return (uint16_t)((c >> 8) | (c << 8)); }
 
@@ -176,35 +176,80 @@ bool holdsProgram(const esp_partition_t* p) {
     return p && esp_ota_get_partition_description(p, &d) == ESP_OK;
 }
 
-// Critterlink notes the slot it last ran from ("nwswitch"/"cl", the same
-// shared NVS both programs use). Before a Critterlink that does, the first
-// of its two slots that holds a program.
-void lookForOther() {
-    otherLooked = true;
-    other = nullptr;
-    char label[17] = "";
-    Preferences p;
-    if (p.begin("nwswitch", false)) {
-        p.getString("cl", label, sizeof label);
-        const esp_partition_t* run = esp_ota_get_running_partition();
-        if (run) p.putString("nw", run->label);   // for Critterlink's switch back
-        p.end();
+// The watch holds up to three programs, each in its own slots
+// (partitions_watch206.csv). Triple-clicking BOOT cycles through the ones
+// that are installed, in this fixed order, wrapping around:
+//
+//   CRITTERLINK (app0/app1)  ->  NINJAWATCH (nw0/nw1)  ->  MARAUDER (mar0)
+//
+// A two-slot program (one that updates itself over WiFi) records the slot it
+// is running from in the shared "nwswitch" NVS, under its own key, so the
+// others boot its newest copy rather than a stale slot. Marauder has one slot
+// and no key.
+struct Program {
+    const char* name;
+    const char* key;            // its "nwswitch" field, or nullptr for one-slot
+    const char* slots[2];       // second may be nullptr
+};
+const Program PROGRAMS[] = {
+    { "CRITTERLINK", "cl", { "app0", "app1" } },
+    { "NINJAWATCH",  "nw", { "nw0",  "nw1"  } },
+    { "MARAUDER",    nullptr, { "mar0", nullptr } },
+};
+const int PROGRAM_N = (int)(sizeof PROGRAMS / sizeof PROGRAMS[0]);
+
+// A program's bootable slot: the one holding a valid image, preferring the
+// slot it last recorded running from.
+const esp_partition_t* slotOf(const Program& pg) {
+    char noted[17] = "";
+    if (pg.key) {
+        Preferences p;
+        if (p.begin("nwswitch", true)) { p.getString(pg.key, noted, sizeof noted); p.end(); }
     }
-    if (label[0] && (strcmp(label, "app0") == 0 || strcmp(label, "app1") == 0)) {
-        const esp_partition_t* q = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, label);
-        if (holdsProgram(q)) { other = q; return; }
-    }
-    for (const char* l : {"app0", "app1"}) {
+    const esp_partition_t* found = nullptr;
+    for (const char* l : pg.slots) {
+        if (!l) continue;
         const esp_partition_t* q = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, l);
-        if (holdsProgram(q)) { other = q; return; }
+        if (!holdsProgram(q)) continue;
+        if (noted[0] && strcmp(noted, l) == 0) return q;
+        if (!found) found = q;
+    }
+    return found;
+}
+
+// Which program is running now (its index in PROGRAMS); NinjaWatch if unsure.
+int runningProgram() {
+    const esp_partition_t* run = esp_ota_get_running_partition();
+    if (run) for (int i = 0; i < PROGRAM_N; i++)
+        for (const char* l : PROGRAMS[i].slots)
+            if (l && strcmp(l, run->label) == 0) return i;
+    return 1;
+}
+
+// The next installed program after the running one, wrapping around.
+void findNext() {
+    nextLooked = true;
+    nextSlot = nullptr;
+    const int me = runningProgram();
+    // Record our own running slot so Critterlink and Marauder boot the newest
+    // NinjaWatch.
+    const esp_partition_t* run = esp_ota_get_running_partition();
+    if (run && PROGRAMS[me].key) {
+        Preferences p;
+        if (p.begin("nwswitch", false)) { p.putString(PROGRAMS[me].key, run->label); p.end(); }
+    }
+    for (int step = 1; step < PROGRAM_N; step++) {
+        const Program& pg = PROGRAMS[(me + step) % PROGRAM_N];
+        const esp_partition_t* q = slotOf(pg);
+        if (q) { nextSlot = q; return; }
     }
 }
 
 void switchNow() {
-    if (!other) return;
-    Serial.printf("[watch] switching to Critterlink in %s\n", other->label);
-    if (esp_ota_set_boot_partition(other) != ESP_OK) {
-        Serial.println("[watch] could not select Critterlink's slot");
+    if (!nextSlot) return;
+    Serial.printf("[watch] switching to the program in %s\n", nextSlot->label);
+    if (esp_ota_set_boot_partition(nextSlot) != ESP_OK) {
+        Serial.println("[watch] could not select that slot");
         return;
     }
     FramePush::asyncWait();
@@ -212,8 +257,9 @@ void switchNow() {
     ESP.restart();
 }
 
-// Three quick clicks of BOOT (GPIO0, the side button): Critterlink. Watched
-// here as well as by the app's own BOOT handling, which still sees each click.
+// Three quick clicks of BOOT (GPIO0, the side button): the next program.
+// Watched here as well as by the app's own BOOT handling, which still sees
+// each click.
 void bootClicks(uint32_t now) {
     static bool was = false;
     static uint32_t downAt = 0, lastAt = 0;
@@ -227,8 +273,9 @@ void bootClicks(uint32_t now) {
             lastAt = now;
             if (clicks >= 3) {
                 clicks = 0;
-                if (other) switchNow();
-                else Serial.println("[watch] three clicks, but Critterlink isn't installed");
+                findNext();   // re-scan: a program may have been installed since boot
+                if (nextSlot) switchNow();
+                else Serial.println("[watch] three clicks, but no other program is installed");
             }
         } else {
             clicks = 0;
@@ -376,7 +423,7 @@ bool readTouch(uint16_t& x, uint16_t& y) {
 
 void poll(uint32_t now) {
     if (!up) return;
-    if (!otherLooked) lookForOther();
+    if (!nextLooked) findNext();
     if (batAt == 0 || now - batAt > 15000) { readBattery(); batAt = now ? now : 1; }
     bootClicks(now);
 }
@@ -395,8 +442,8 @@ void batteryLine(char* o, size_t n) {
 }
 
 bool otherInstalled() {
-    if (!otherLooked) lookForOther();
-    return other != nullptr;
+    if (!nextLooked) findNext();
+    return nextSlot != nullptr;
 }
 }  // namespace Watch206
 #endif

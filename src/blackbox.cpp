@@ -22,7 +22,7 @@ namespace BlackBox {
 namespace {
 
 #if defined(WATCH206)
-const uint32_t BASE    = 0xE50000;   // the gap after nw1; partitions_watch206.csv
+const uint32_t BASE    = 0x1FD0000;  // the 128 KB gap before coredump; partitions_watch206.csv
 #elif (defined(SQW_S3) && !defined(SQW_FLASH_8MB)) || defined(CROWPANEL7)   // the 8 MB S3 boards take the Marauder's table, below
 const uint32_t BASE    = 0x810000;   // the gap after app1; partitions_twatch.csv (both SQW_S3 boards) and partitions_crowpanel7.csv, the same 16 MB shape
 // The two C5 boards have tables of their own, and the CYDs' 0x3D0000 sits

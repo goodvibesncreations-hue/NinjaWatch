@@ -1,19 +1,21 @@
-# NinjaWatch + Critterlink on the Waveshare ESP32-S3-Touch-AMOLED-2.06 watch
-# (32 MB). One table for both programs, each with two slots so either can
-# update itself over Wi-Fi without touching the other. Critterlink's own
-# watch table ends at app1 in exactly this shape, and its save area stays at
-# 0x310000, so the critters on a watch survive the move to this table.
+# NinjaWatch + Critterlink + Marauder on the Waveshare ESP32-S3-Touch-AMOLED-
+# 2.06 watch (32 MB). One table for all three. Critterlink and NinjaWatch each
+# get two slots so they can update themselves over WiFi without touching the
+# other; Marauder gets one (it is reflashed through the switcher, not over our
+# WiFi update). Critterlink's save area stays at 0x310000, so critters survive
+# the move to this table. Triple-click BOOT cycles through whichever programs
+# are installed (src/watch206.cpp).
 #
 #   0x0009000   20 KB  nvs        shared: each program has its own names in it
-#   0x000E000    8 KB  otadata    which of the four slots boots
+#   0x000E000    8 KB  otadata    which slot boots
 #   0x0010000    3 MB  app0       Critterlink
 #   0x0310000  256 KB  gamedata   Critterlink's critters
 #   0x0350000    3 MB  app1       Critterlink
 #   0x0650000    4 MB  nw0        NinjaWatch
 #   0x0A50000    4 MB  nw1        NinjaWatch
-#   0x0E50000  128 KB  (free)     NinjaWatch's black box (blackbox.cpp)
-#   0x0E70000    8 MB  (free)     spare, for a wardrive log later
-#   0x1670000  9.5 MB  storage    spare
+#   0x0E50000    4 MB  mar0       Marauder (or any third program)
+#   0x1250000 13.5 MB  storage    spare
+#   0x1FD0000  128 KB  (free)     NinjaWatch's black box (blackbox.cpp)
 #   0x1FF0000   64 KB  coredump
 #
 # Name,   Type, SubType, Offset,    Size,      Flags
@@ -24,5 +26,6 @@ gamedata, data, nvs,     0x310000,  0x40000,
 app1,     app,  ota_1,   0x350000,  0x300000,
 nw0,      app,  ota_2,   0x650000,  0x400000,
 nw1,      app,  ota_3,   0xA50000,  0x400000,
-storage,  data, spiffs,  0x1670000, 0x980000,
+mar0,     app,  ota_4,   0xE50000,  0x400000,
+storage,  data, spiffs,  0x1250000, 0xD80000,
 coredump, data, coredump,0x1FF0000, 0x10000,
