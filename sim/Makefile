@@ -191,7 +191,7 @@ SENSE_SRCS := $(SRC)/sense_cyd/ui_sensing_cyd.cpp $(SRC)/sense_cyd/ui_sensing_ta
 # main.cpp expects; that header has no includes of its own, so it's safe
 # to pull in here. No board macro is defined (no CYD35, no AWOK), which
 # selects the same plain XPT2046 path the real cyd board takes.
-LIVE_SRCS := $(SRC)/main.cpp \
+LIVE_SRCS := $(SRC)/main.cpp $(SRC)/pcap_capture.cpp \
              $(SRC)/cap_touch.cpp \
              $(SRC)/touch_cal.cpp \
              $(SIM_DIR)/main_live.cpp \
@@ -217,7 +217,7 @@ LIVE_UI_OBJS = $(filter-out $(OBJ_DIR)/ui/clock.o,$(UI_OBJS))
 #
 # Needs emsdk on PATH:  source ~/emsdk/emsdk_env.sh
 WASM_SRCS := $(UI_SRCS) \
-             $(SRC)/main.cpp \
+             $(SRC)/main.cpp $(SRC)/pcap_capture.cpp \
              $(SRC)/cap_touch.cpp \
              $(SRC)/touch_cal.cpp \
              $(SIM_DIR)/main_wasm.cpp \
@@ -301,7 +301,7 @@ wasm: $(WASM_OUT)
 # out what a browser cannot do: the speaker and POWER OFF (include/sound.h).
 # No BOOT button: the T-Deck's POCKET MODE is not wired on the board either.
 WASM_TDECK_OUT  := $(WASM_DIR)/squachsim-tdeck.js
-WASM_TDECK_SRCS := $(UI_SRCS) $(SRC)/main.cpp $(SRC)/cap_touch.cpp $(SRC)/touch_cal.cpp \
+WASM_TDECK_SRCS := $(UI_SRCS) $(SRC)/main.cpp $(SRC)/pcap_capture.cpp $(SRC)/cap_touch.cpp $(SRC)/touch_cal.cpp \
              $(SRC)/ui_lorahome.cpp $(SRC)/ui_lorasettings.cpp $(SRC)/ui_lorachat.cpp \
              $(SRC)/lora_profiles.cpp $(SRC)/lora_crypto.cpp $(SRC)/lora_meshtastic.cpp \
              $(SRC)/lora_meshcore.cpp $(SRC)/lora_channels.cpp \
@@ -324,7 +324,7 @@ $(WASM_TDECK_OUT): $(WASM_TDECK_SRCS) $(wildcard $(SIM_DIR)/*.h) $(wildcard $(IN
 # the CYD's path here, as its FT6336 does not answer. The Cardputer has no
 # touch at all: its keyboard drives a cursor (sw_cardkey).
 WASM_TWATCH_OUT  := $(WASM_DIR)/squachsim-twatch.js
-WASM_TWATCH_SRCS := $(UI_SRCS) $(SRC)/main.cpp $(SRC)/cap_touch.cpp $(SRC)/touch_cal.cpp \
+WASM_TWATCH_SRCS := $(UI_SRCS) $(SRC)/main.cpp $(SRC)/pcap_capture.cpp $(SRC)/cap_touch.cpp $(SRC)/touch_cal.cpp \
              $(SRC)/ui_lorahome.cpp $(SRC)/ui_lorasettings.cpp $(SRC)/ui_lorachat.cpp \
              $(SRC)/lora_profiles.cpp $(SRC)/lora_crypto.cpp $(SRC)/lora_meshtastic.cpp \
              $(SRC)/lora_meshcore.cpp $(SRC)/lora_channels.cpp \

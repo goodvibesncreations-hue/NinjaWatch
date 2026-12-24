@@ -1,5 +1,24 @@
 // Wi-Fi PCAP capture -- see include/pcap_capture.h.
 #include "pcap_capture.h"
+
+#if !defined(ESP_PLATFORM)
+// The browser emulator has no radio and no PSRAM: capture is a no-op there,
+// but main.cpp still references these, so give it empty stand-ins.
+namespace Pcap {
+bool begin()      { return false; }
+bool available()  { return false; }
+bool toggle()     { return false; }
+bool capturing()  { return false; }
+void clear()      {}
+void feed(const uint8_t*, uint16_t, int8_t, uint8_t) {}
+uint32_t frames()   { return 0; }
+uint32_t bytes()    { return 0; }
+uint32_t capacity() { return 0; }
+bool full()         { return false; }
+size_t dumpUsb(Writer) { return 0; }
+}
+#else
+
 #include "clock.h"
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -148,3 +167,4 @@ size_t dumpUsb(Writer write) {
     return sent;
 }
 }  // namespace Pcap
+#endif  // ESP_PLATFORM
