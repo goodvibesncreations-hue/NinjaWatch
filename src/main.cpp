@@ -106,6 +106,12 @@ static bool s_senseNoBleBoot = false;   // this boot skipped Bluetooth for it
 #else
 #define SQW_FRAME_FORCE_INTERNAL 0
 #endif
+#if defined(BOARD_HAS_PSRAM) && defined(SQW_S3)
+// The boot-time update check runs on the loop task, and on these boards it
+// fetches over TLS (ota_wifi.cpp): the handshake wants more than the default
+// 8 KB of stack.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+#endif
 #if defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
 #include "qspi_display.h"
 #endif

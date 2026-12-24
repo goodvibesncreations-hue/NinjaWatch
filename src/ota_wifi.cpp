@@ -11,6 +11,20 @@
 #include <ctype.h>
 #include <Arduino.h>
 #include <WiFi.h>
+// GitHub Pages answers plain HTTP on *.github.io with a redirect to HTTPS
+// (on that domain it cannot be turned off), so the plain-HTTP fetch below,
+// written for a custom domain, only ever got "HTTPS_ONLY". Boards with PSRAM
+// have room for TLS and use it. The certificate is not checked: what keeps a
+// board safe is the signature on every image (OtaCore::finish), as before;
+// TLS only stops the redirect. Other boards stay on plain HTTP for now.
+#if defined(BOARD_HAS_PSRAM) && defined(SQW_S3)
+#define OTA_TLS 1
+#include <WiFiClientSecure.h>
+using OtaClient = WiFiClientSecure;
+#else
+#define OTA_TLS 0
+using OtaClient = WiFiClient;
+#endif
 #include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <string.h>
@@ -30,7 +44,7 @@ namespace {
 const char* NVS_NS = "otawifi";
 const uint32_t JOIN_TIMEOUT_MS  = 20000;
 const uint32_t STALL_TIMEOUT_MS = 15000;
-const uint32_t TASK_STACK       = 8192;    // measured 3.2 KB used over a whole plain-HTTP update (was 12 KB, sized for TLS)
+const uint32_t TASK_STACK       = OTA_TLS ? 16384 : 8192;    // TLS: the handshake runs on this stack. Plain: measured 3.2 KB used over a whole plain-HTTP update (was 12 KB, sized for TLS)
 
 volatile State s_state   = State::OFF;
 volatile Fail  s_fail    = Fail::NONE;
@@ -210,15 +224,20 @@ void collectScan(int n) {
 //
 // The cost is that somebody on the same network can see which release is
 // being fetched, and a network that blocks plain HTTP now blocks updates too.
-static WiFiClient* s_plain = nullptr;
-WiFiClient* client() {
-    if (!s_plain) s_plain = new WiFiClient();
+static OtaClient* s_plain = nullptr;
+OtaClient* client() {
+    if (!s_plain) {
+        s_plain = new OtaClient();
+#if OTA_TLS
+        s_plain->setInsecure();
+#endif
+    }
     return s_plain;
 }
 
 // ---- Talking to the site ----------------------------------------------------
 //
-// One GET on a bare WiFiClient, written here (2026-10-06). Arduino's
+// One GET on a bare OtaClient, written here (2026-10-06). Arduino's
 // HTTPClient did this before, and every way a fetch could go wrong reached
 // the screen as the same "couldn't reach the NinjaWatch site": a hotel's sign-in
 // page, a router's filter, a name lookup that failed and a slow minute all
@@ -273,6 +292,9 @@ void parseBase() {
     memcpy(s_host, b, n);
     s_host[n] = '\0';
     if (colon) s_port = (uint16_t)strtoul(colon + 1, nullptr, 10);
+#if OTA_TLS
+    else s_port = 443;
+#endif
     if (slash) { strncpy(s_prefix, slash, sizeof s_prefix - 1); s_prefix[sizeof s_prefix - 1] = '\0'; }
 }
 
@@ -286,7 +308,19 @@ bool ourHost(const char* h, size_t n) {
 // lwIP gives up to 15 s of its own. The boot check passes what is left of
 // its few seconds, so a bad network never holds the boot screen longer than
 // it did before.
-bool connectSite(WiFiClient& c, uint32_t budgetMs) {
+// One connection to the site's address, with the name sent along for TLS
+// (Pages picks the site by it).
+static bool openTo(OtaClient& c, const IPAddress& ip, int32_t timeoutMs) {
+#if OTA_TLS
+    c.setHandshakeTimeout(12);
+    c.setTimeout((uint32_t)((timeoutMs + 999) / 1000));
+    return c.connect(ip, s_port, s_host, nullptr, nullptr, nullptr) == 1;
+#else
+    return c.connect(ip, s_port, timeoutMs);
+#endif
+}
+
+bool connectSite(OtaClient& c, uint32_t budgetMs) {
     const uint32_t t0 = millis();
     IPAddress ip;
     const bool literal = ip.fromString(s_host);
@@ -297,7 +331,7 @@ bool connectSite(WiFiClient& c, uint32_t budgetMs) {
         if (literal || WiFi.hostByName(s_host, ip)) {
             const uint32_t used = millis() - t0;
             const uint32_t left = used + 1000 < budgetMs ? budgetMs - used : 1000;
-            if (c.connect(ip, s_port, (int32_t)(left > 8000 ? 8000 : left))) return true;
+            if (openTo(c, ip, (int32_t)(left > 8000 ? 8000 : left))) return true;
             Serial.printf("[ota] %s (%s): no connection\n", s_host, ip.toString().c_str());
             return false;
         }
@@ -310,7 +344,7 @@ bool connectSite(WiFiClient& c, uint32_t budgetMs) {
         const uint32_t used = millis() - t0;
         if (s_cancel || used + 1000 > budgetMs) return false;
         const uint32_t left = budgetMs - used;
-        if (c.connect(IPAddress(a[0], a[1], a[2], a[3]), s_port, (int32_t)(left > 4000 ? 4000 : left))) {
+        if (openTo(c, IPAddress(a[0], a[1], a[2], a[3]), (int32_t)(left > 4000 ? 4000 : left))) {
             Serial.printf("[ota] connected to %u.%u.%u.%u by fixed address\n", a[0], a[1], a[2], a[3]);
             return true;
         }
@@ -320,7 +354,7 @@ bool connectSite(WiFiClient& c, uint32_t budgetMs) {
 
 // One line of the reply without its CR LF; anything past `cap` is dropped.
 // False when nothing more came in time.
-bool readLine(WiFiClient& c, char* out, size_t cap, uint32_t timeoutMs) {
+bool readLine(OtaClient& c, char* out, size_t cap, uint32_t timeoutMs) {
     size_t n = 0;
     uint32_t t0 = millis();
     for (;;) {
@@ -359,7 +393,7 @@ void noteWhy(const Reply& r) {
 
 // Connects, asks for `file` and reads the status and headers; on OK the body
 // is waiting in `c`. A redirect back to the site itself is followed once.
-Reply get(WiFiClient& c, const char* file, uint32_t timeoutMs) {
+Reply get(OtaClient& c, const char* file, uint32_t timeoutMs) {
     parseBase();
     Reply r;
     char path[96];
@@ -435,7 +469,7 @@ Reply get(WiFiClient& c, const char* file, uint32_t timeoutMs) {
 // get(), knocking again when the trouble might pass: no connection, no reply,
 // or the site's own server error. Not a sign-in page or a refusal -- those
 // will say the same thing a second later.
-Reply getTries(WiFiClient& c, const char* file, uint32_t timeoutMs, uint8_t tries) {
+Reply getTries(OtaClient& c, const char* file, uint32_t timeoutMs, uint8_t tries) {
     Reply r;
     for (uint8_t i = 0;; i++) {
         const bool waiting = (int32_t)(s_patientUntil - millis()) > 0;
@@ -471,7 +505,7 @@ Fail failFor(Got g) {
 // A small file into `out`; OK only when all of it arrived.
 Reply getSmall(const char* file, uint8_t* out, size_t cap, size_t& len) {
     len = 0;
-    WiFiClient& c = *client();
+    OtaClient& c = *client();
     Reply r = getTries(c, file, STALL_TIMEOUT_MS, 3);
     if (r.got == Got::OK) {
         uint32_t t0 = millis();
@@ -699,7 +733,7 @@ uint32_t packCrc32(uint32_t c, const uint8_t* p, size_t n) {
 bool fetchPack(const PackInfo& pk, uint8_t* buf, size_t cap) {
     char file[32];
     snprintf(file, sizeof file, "packs/%s.PAK", pk.file);
-    WiFiClient& c = *client();
+    OtaClient& c = *client();
     const Reply r = getTries(c, file, STALL_TIMEOUT_MS, 3);
     if (r.got != Got::OK || r.length != (int32_t)pk.size) {
         Serial.printf("[pack] %s: %s, size %ld of %lu\n", file, r.got == Got::OK ? "wrong size" : s_why,
@@ -790,7 +824,7 @@ void download() {
     s_state = State::DOWNLOADING;
     s_downloadStarted = true;
     s_rx = 0;
-    WiFiClient& c = *client();
+    OtaClient& c = *client();
     char file[48];
     snprintf(file, sizeof file, "%s-firmware.bin", OtaCore::buildName());
         Serial.printf("[ota] heap before GET: %lu free, largest %lu\n", (unsigned long)ESP.getFreeHeap(), (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
@@ -816,7 +850,7 @@ void download() {
                       (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
         c.stop(); OtaCore::abort(); fail(Fail::LOW_MEMORY); return;
     }
-    WiFiClient* s = &c;
+    OtaClient* s = &c;
     uint32_t last = millis();
     // Every 256 KB, and at the end: how far, how fast, and how much room is
     // left. "The download stopped" on its own said nothing about which of
@@ -1221,7 +1255,10 @@ bool bootCheck(uint32_t budgetMs) {
         // its block -- measured, twice. Nothing rides on this answer but a
         // notice; an install checks the signature. One try only: the boot
         // is waiting, and the update screen knocks again with words.
-        WiFiClient plain;
+        OtaClient plain;
+#if OTA_TLS
+        plain.setInsecure();
+#endif
         char file[48];
         snprintf(file, sizeof file, "manifest-%s.json", OtaCore::buildName());
         const Reply rp = get(plain, file, left > 60000 ? 60000 : left);
