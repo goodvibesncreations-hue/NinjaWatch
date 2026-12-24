@@ -1,16 +1,13 @@
 // Waveshare ESP32-S3-Touch-AMOLED-2.06 watch: a 410 x 502 CO5300 AMOLED on a
 // four-lane QSPI bus, FT3168 touch, AXP2101 power chip.
 //
-// The app draws the same 320 x 240 landscape screen as every other board.
-// To FramePush and QspiTFT this looks like the Wio L2's 240 x 320 portrait
-// panel at rotation 1, so the push, the touch fit and direct drawing all run
-// unchanged. Underneath, each chunk is turned back into a 320 x 240 picture in
-// PSRAM and sent 1.28 times bigger (410 x 307), in whole 410-pixel rows (the
-// panel only takes even columns), between two bands:
-//
-//   rows   0..96   the clock and battery
-//   rows  97..403  the app
-//   rows 404..501  the build's name
+// The app runs upright here: rotation 0, its 240 x 320 portrait screen (the
+// layout a CYD shows when turned on its side), which FramePush and QspiTFT
+// send exactly as they would to a 240 x 320 panel. Underneath, each chunk is
+// kept in a 240 x 320 picture in PSRAM and sent 1.57 times bigger: 376 x 502,
+// the face's full height, in whole 410-pixel rows (the panel only takes even
+// columns), with 17 black columns each side. Landscape would fit the face's
+// width only, 1.28x.
 //
 // The same watch can hold Critterlink: partitions_watch206.csv gives each
 // program two slots. Three quick clicks of the BOOT side button open
@@ -36,12 +33,10 @@ bool queuePixels(const uint16_t* wire, size_t count, bool first);
 void wait();
 void pushFallback(const uint8_t* rgb332, int width, int height);
 
-// Touch, in the virtual panel's portrait pixels (240 x 320), ready for the
-// identity touch fit. False when nothing is touched, or the finger is on one
-// of the bands (those taps are the watch's own: see poll()).
+// Touch, in the app's own 240 x 320 pixels, ready for the identity touch fit.
 bool touchBegin();
 bool readTouch(uint16_t& x, uint16_t& y);
-// From loop(): the battery reading, the bands, and BOOT's triple click.
+// From loop(): the battery reading and BOOT's triple click.
 void poll(uint32_t now);
 // The battery as the home screen and SYSTEM page want it.
 bool battery(uint8_t& pct, bool& charging);

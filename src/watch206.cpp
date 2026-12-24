@@ -9,8 +9,6 @@
 #if defined(WATCH206)
 #include "watch206.h"
 #include "frame_push.h"
-#include "clock.h"
-#include "settings.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_ota_ops.h>
@@ -26,15 +24,16 @@
 namespace Watch206 {
 namespace {
 constexpr int FACE_W = 410, FACE_H = 502;
-constexpr int APP_W = 320, APP_H = 240;    // the app's landscape screen
-constexpr int OUT_H = 307;                 // 240 x 410/320
-constexpr int TOP = 97;                    // the clock band
-constexpr int LOW_Y = TOP + OUT_H;         // 404: the switch band
-constexpr int LOW_H = FACE_H - LOW_Y;      // 98
+// The app runs upright, 240 x 320 (rotation 0), scaled 502/320 = 1.57x to
+// 376 x 502: the whole face top to bottom, with 17 black columns each side.
+// (Landscape fitted the face's width only: 1.28x, a third smaller.)
+constexpr int APP_W = PANEL_W, APP_H = PANEL_H;
+constexpr int OUT_W = 376, OUT_X = (FACE_W - OUT_W) / 2;   // 17
 constexpr int ROWS = 16;                   // face rows per push
 constexpr int I2C_PORT = 0;
 constexpr uint8_t AXP = 0x34;
 constexpr uint32_t I2C_HZ = 400000;
+constexpr int VIB_PIN = 18;                // the watch's vibration motor (Critterlink buzzes it)
 
 // The library's own set-up sends everything straight after the reset. The
 // chip is still loading its settings for ~0.1 s then and can undo some of
@@ -95,27 +94,18 @@ public:
 Face face;
 
 bool up = false;
-uint16_t* shadow = nullptr;            // 320 x 240, wire-order RGB565, landscape
+uint16_t* shadow = nullptr;            // 240 x 320, wire-order RGB565, as the app drew it
 uint16_t* out = nullptr;               // ROWS face rows
-int16_t srcX[FACE_W];
-int16_t winX = 0, winY = 0, winW = 0, winR = 0, winB = 0;
-int16_t dirty0 = APP_H, dirty1 = -1;   // logical rows waiting to go out
+int16_t srcX[FACE_W];                  // -1: the black side columns
+int16_t winX = 0, winY = 0, winW = 0;
+int16_t dirty0 = APP_H, dirty1 = -1;   // app rows waiting to go out
 uint8_t bright = 160, brightSent = 255;
 
-// ---- the battery, read from loop() and kept for the bands ----------------
 int8_t  batPct = -1;
 bool    batCharging = false, batUsb = false;
 uint16_t batMv = 0;
 uint32_t batAt = 0;
 
-// ---- the bands --------------------------------------------------------------
-lgfx::LGFX_Sprite* band = nullptr;
-char    shownTop[40] = "";
-char    shownLow[40] = "";
-bool    touchDown = false, bandDown = false;
-int16_t bandTapX = -1, bandTapY = -1;
-
-// ---- the other program --------------------------------------------------------
 const esp_partition_t* other = nullptr;
 bool otherLooked = false;
 
@@ -127,23 +117,23 @@ void pushBrightness() {
     brightSent = bright;
 }
 
-// Logical rows [r0, r1] of the shadow, scaled, out to the face.
+// App rows [r0, r1], scaled, out to the face in whole 410-pixel rows.
 void present(int r0, int r1) {
     if (!up || !shadow || r1 < r0) return;
     if (r0 < 0) r0 = 0;
     if (r1 > APP_H - 1) r1 = APP_H - 1;
-    int y0 = (r0 * OUT_H + APP_H - 1) / APP_H;        // first face row reading r0
-    int y1 = ((r1 + 1) * OUT_H - 1) / APP_H;          // last face row reading r1
-    if (y1 > OUT_H - 1) y1 = OUT_H - 1;
+    int y0 = (r0 * FACE_H + APP_H - 1) / APP_H;       // first face row reading r0
+    int y1 = ((r1 + 1) * FACE_H - 1) / APP_H;         // last face row reading r1
+    if (y1 > FACE_H - 1) y1 = FACE_H - 1;
     face.startWrite();
     for (int y = y0; y <= y1; y += ROWS) {
         const int n = (y1 - y + 1) < ROWS ? (y1 - y + 1) : ROWS;
         for (int r = 0; r < n; r++) {
-            const uint16_t* line = shadow + (size_t)((y + r) * APP_H / OUT_H) * APP_W;
+            const uint16_t* line = shadow + (size_t)((y + r) * APP_H / FACE_H) * APP_W;
             uint16_t* o = out + r * FACE_W;
-            for (int x = 0; x < FACE_W; x++) o[x] = line[srcX[x]];
+            for (int x = 0; x < FACE_W; x++) o[x] = srcX[x] < 0 ? 0 : line[srcX[x]];
         }
-        face.pushImage(0, TOP + y, FACE_W, n, reinterpret_cast<const lgfx::swap565_t*>(out));
+        face.pushImage(0, y, FACE_W, n, reinterpret_cast<const lgfx::swap565_t*>(out));
     }
     face.endWrite();
 }
@@ -151,11 +141,6 @@ void present(int r0, int r1) {
 void flushDirty() {
     if (dirty1 >= dirty0) present(dirty0, dirty1);
     dirty0 = APP_H; dirty1 = -1;
-}
-
-void markDirty(int a, int b) {
-    if (a < dirty0) dirty0 = a;
-    if (b > dirty1) dirty1 = b;
 }
 
 // ---- the AXP2101 --------------------------------------------------------------
@@ -223,63 +208,8 @@ void switchNow() {
         return;
     }
     FramePush::asyncWait();
-    FramePush::busLock();
-    if (band) {
-        band->fillScreen(0);
-        band->setTextDatum(lgfx::middle_center);
-        band->setFont(&lgfx::fonts::Font4);
-        band->setTextColor(0xFFE0);
-        band->drawString("OPENING CRITTERLINK", FACE_W / 2, LOW_H / 2);
-        face.pushImage(0, LOW_Y, FACE_W, LOW_H, reinterpret_cast<const lgfx::swap565_t*>(band->getBuffer()));
-    }
-    FramePush::busUnlock();
-    delay(300);
+    delay(100);
     ESP.restart();
-}
-
-// ---- drawing the bands -------------------------------------------------------
-void drawTop() {
-    char tm[16] = "--:--";
-    bool pm = false;
-    const bool twelve = !Settings::clock24Hour();
-    if (Clock::isSet() && Clock::trusted()) Clock::formatTime(tm, sizeof tm, twelve, &pm);
-    char bat[12] = "";
-    if (batPct >= 0) snprintf(bat, sizeof bat, "%d%%%s", batPct, batCharging ? "+" : "");
-    else if (batUsb) snprintf(bat, sizeof bat, "USB");
-    char key[40];
-    snprintf(key, sizeof key, "%s|%d|%s", tm, (int)pm, bat);
-    if (strcmp(key, shownTop) == 0) return;
-    strncpy(shownTop, key, sizeof shownTop - 1);
-    band->fillScreen(0);
-    band->setTextDatum(lgfx::middle_center);
-    band->setFont(&lgfx::fonts::Font7);
-    band->setTextColor(0xFFFF);
-    band->drawString(tm, FACE_W / 2, 52);
-    if (twelve && strcmp(tm, "--:--") != 0) {
-        band->setFont(&lgfx::fonts::Font2);
-        band->setTextDatum(lgfx::middle_left);
-        band->drawString(pm ? "PM" : "AM", FACE_W / 2 + 112, 70);
-    }
-    if (bat[0]) {
-        band->setFont(&lgfx::fonts::Font2);
-        band->setTextDatum(lgfx::top_center);
-        band->setTextColor(batPct >= 0 && batPct < 20 && !batCharging ? 0xF800 : 0x07E0);
-        band->drawString(bat, FACE_W / 2, 6);
-    }
-    face.pushImage(0, 0, FACE_W, TOP, reinterpret_cast<const lgfx::swap565_t*>(band->getBuffer()));
-}
-
-void drawLow() {
-    if (shownLow[0]) return;   // the build's name only: drawn once
-    strcpy(shownLow, "x");
-    band->fillScreen(0);
-    band->setTextDatum(lgfx::middle_center);
-    band->setFont(&lgfx::fonts::Font2);
-    band->setTextColor(0x7BEF);
-    char ver[32];
-    snprintf(ver, sizeof ver, "NINJAWATCH %s", FIRMWARE_VERSION);
-    band->drawString(ver, FACE_W / 2, LOW_H / 2);
-    face.pushImage(0, LOW_Y, FACE_W, LOW_H, reinterpret_cast<const lgfx::swap565_t*>(band->getBuffer()));
 }
 
 // Three quick clicks of BOOT (GPIO0, the side button): Critterlink. Watched
@@ -310,7 +240,13 @@ void bootClicks(uint32_t now) {
 
 bool begin() {
     if (up) return true;
-    for (int x = 0; x < FACE_W; x++) srcX[x] = (int16_t)(x * APP_W / FACE_W);
+    // The motor first: after Critterlink restarts into here its pin floats,
+    // and a floating pin runs the motor until something drives it low.
+    pinMode(VIB_PIN, OUTPUT);
+    digitalWrite(VIB_PIN, LOW);
+    pinMode(0, INPUT_PULLUP);   // BOOT: three clicks open Critterlink
+    for (int x = 0; x < FACE_W; x++)
+        srcX[x] = (x < OUT_X || x >= OUT_X + OUT_W) ? -1 : (int16_t)((x - OUT_X) * APP_W / OUT_W);
     shadow = (uint16_t*)heap_caps_calloc((size_t)APP_W * APP_H, 2, MALLOC_CAP_SPIRAM);
     out = (uint16_t*)heap_caps_malloc((size_t)FACE_W * ROWS * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!shadow || !out) { Serial.println("[watch] no memory for the screen"); return false; }
@@ -320,12 +256,7 @@ bool begin() {
     face.fillScreen(0);
     brightSent = 255;
     pushBrightness();
-    band = new lgfx::LGFX_Sprite(&face);
-    band->setColorDepth(16);
-    band->setPsram(true);
-    if (!band->createSprite(FACE_W, LOW_H)) { delete band; band = nullptr; }
-    pinMode(0, INPUT_PULLUP);   // BOOT: three clicks open Critterlink
-    Serial.printf("[watch] CO5300 ready, 410x502, app at 410x%d under a %d-row band\n", OUT_H, TOP);
+    Serial.printf("[watch] CO5300 ready: the app upright at %dx%d\n", OUT_W, FACE_H);
     return true;
 }
 
@@ -363,6 +294,7 @@ bool wakePressed(uint32_t now) {
 uint16_t batteryMv() { return batMv; }
 
 void sleep() {
+    digitalWrite(VIB_PIN, LOW);
     if (!up) return;
     face.setBrightness(0);
     face.sleep();
@@ -370,47 +302,39 @@ void sleep() {
 
 void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
     if (!up || !shadow) return;
-    // Virtual portrait (x across 240, y down 320) to the landscape picture:
-    // logical column = y, logical row = 239 - x.
-    int lx0 = y, lx1 = y + h - 1, ly0 = APP_H - (x + w), ly1 = APP_H - 1 - x;
-    if (lx0 < 0) lx0 = 0;
-    if (ly0 < 0) ly0 = 0;
-    if (lx1 > APP_W - 1) lx1 = APP_W - 1;
-    if (ly1 > APP_H - 1) ly1 = APP_H - 1;
-    if (lx1 < lx0 || ly1 < ly0) return;
+    int x0 = x, x1 = x + w - 1, y0 = y, y1 = y + h - 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > APP_W - 1) x1 = APP_W - 1;
+    if (y1 > APP_H - 1) y1 = APP_H - 1;
+    if (x1 < x0 || y1 < y0) return;
     const uint16_t c = wireOf(color);
-    for (int ly = ly0; ly <= ly1; ly++) {
-        uint16_t* d = shadow + (size_t)ly * APP_W;
-        for (int lx = lx0; lx <= lx1; lx++) d[lx] = c;
+    for (int yy = y0; yy <= y1; yy++) {
+        uint16_t* d = shadow + (size_t)yy * APP_W;
+        for (int xx = x0; xx <= x1; xx++) d[xx] = c;
     }
-    present(ly0, ly1);
+    present(y0, y1);
 }
 
 void invert(bool) {}      // an AMOLED is never inverted; INVERT does nothing here
 void colorOrder(bool) {}
 
-void setWindow(int16_t x, int16_t y, int16_t right, int16_t bottom) {
-    winX = x; winY = y; winR = right; winB = bottom;
+void setWindow(int16_t x, int16_t y, int16_t right, int16_t) {
+    winX = x; winY = y;
     winW = right - x + 1;
 }
 
 bool queuePixels(const uint16_t* wire, size_t count, bool) {
-    if (!up || !shadow || winW <= 0 || count % winW) return false;
+    if (!up || !shadow || winW <= 0 || count % winW || winX < 0 || winX + winW > APP_W) return false;
     const int rows = (int)(count / winW);
-    // Chunk row i is virtual row winY+i = logical column lx; chunk column j is
-    // virtual column winX+j = logical row 239-(winX+j). Walk by logical row so
-    // the writes into PSRAM run along a line.
-    for (int j = 0; j < winW; j++) {
-        const int ly = APP_H - 1 - (winX + j);
-        if (ly < 0 || ly >= APP_H) continue;
-        uint16_t* d = shadow + (size_t)ly * APP_W;
-        const uint16_t* s = wire + j;
-        for (int i = 0; i < rows; i++) {
-            const int lx = winY + i;
-            if (lx >= 0 && lx < APP_W) d[lx] = s[(size_t)i * winW];
-        }
+    for (int i = 0; i < rows; i++) {
+        const int yy = winY + i;
+        if (yy < 0 || yy >= APP_H) continue;
+        memcpy(shadow + (size_t)yy * APP_W + winX, wire + (size_t)i * winW, (size_t)winW * 2);
     }
-    markDirty(APP_H - 1 - winR, APP_H - 1 - winX);
+    const int a = winY < 0 ? 0 : winY, b = winY + rows - 1;
+    if (a < dirty0) dirty0 = a;
+    if (b > dirty1) dirty1 = b > APP_H - 1 ? APP_H - 1 : b;
     winY += rows;
     return true;
 }
@@ -430,28 +354,23 @@ void pushFallback(const uint8_t* rgb332, int width, int height) {
 
 bool touchBegin() {
     // The touch chip came up with the panel in face.init(). It answers or not.
-    lgfx::touch_point_t tp;
-    face.getTouch(&tp, 1);
     return up && lgfx::i2c::readRegister8(I2C_PORT, 0x38, 0xA3, I2C_HZ).has_value();
 }
 
 bool readTouch(uint16_t& x, uint16_t& y) {
     if (!up) return false;
     lgfx::touch_point_t tp;
-    if (!face.getTouch(&tp, 1)) { touchDown = bandDown = false; return false; }
-    if (tp.y < TOP || tp.y >= LOW_Y) {
-        // On a band: the watch's own button, not the app's.
-        if (!bandDown && !touchDown) { bandTapX = tp.x; bandTapY = tp.y; }
-        bandDown = true;
-        return false;
-    }
-    if (bandDown) return false;   // a finger that started on a band stays the band's
-    touchDown = true;
-    const int lx = tp.x * APP_W / FACE_W;
-    const int ly = (tp.y - TOP) * APP_H / OUT_H;
-    // Landscape point to the virtual portrait panel (touch_fit's rotation 1).
-    x = (uint16_t)(APP_H - 1 - (ly < APP_H ? ly : APP_H - 1));
-    y = (uint16_t)(lx < APP_W ? lx : APP_W - 1);
+    if (!face.getTouch(&tp, 1)) return false;
+    // Face pixels to the app's own: a finger on a black side column counts
+    // as the nearest edge, where the buttons are.
+    int ax = (tp.x - OUT_X) * APP_W / OUT_W;
+    int ay = tp.y * APP_H / FACE_H;
+    if (ax < 0) ax = 0;
+    if (ax > APP_W - 1) ax = APP_W - 1;
+    if (ay < 0) ay = 0;
+    if (ay > APP_H - 1) ay = APP_H - 1;
+    x = (uint16_t)ax;
+    y = (uint16_t)ay;
     return true;
 }
 
@@ -459,16 +378,7 @@ void poll(uint32_t now) {
     if (!up) return;
     if (!otherLooked) lookForOther();
     if (batAt == 0 || now - batAt > 15000) { readBattery(); batAt = now ? now : 1; }
-    bandTapX = bandTapY = -1;   // the bands are not buttons
     bootClicks(now);
-    if (!band || FramePush::pushHoldsBus()) return;
-    static uint32_t drawnAt = 0;
-    if (now - drawnAt < 250) return;
-    drawnAt = now;
-    FramePush::busLock();
-    drawTop();
-    drawLow();
-    FramePush::busUnlock();
 }
 
 bool battery(uint8_t& pct, bool& charging) {
