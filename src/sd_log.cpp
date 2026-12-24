@@ -79,6 +79,11 @@ bool SdLog::begin() {
 #if defined(TWATCH_S3) || (defined(SQW_SMALL) && !defined(CARDPUTER_ADV))   // the Cardputer's slot: see below
     return false;   // no card slot; GPIO19/20 are the S3's USB pins
 #endif
+#if defined(WATCH206)
+    // No card slot. The CYD's SD pins in the #else below put the SPI clock on
+    // GPIO18, which is the watch's vibration motor: every mount try buzzed it.
+    return false;
+#endif
 #if defined(CROWPANEL7)
     // A slot, but not brought up in this port: it shares GPIO 4/5/6 with the
     // I2S amplifier behind a switch on the board (K1), and the tested unit
