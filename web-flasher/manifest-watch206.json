@@ -1,7 +1,7 @@
 {
   "name": "NinjaWatch + Critterlink (Waveshare ESP32-S3 AMOLED 2.06 watch)",
   "version": "0.0.0",
-  "new_install_prompt_erase": false,
+  "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",

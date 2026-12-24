@@ -203,6 +203,11 @@ def cmd_check():
         roles = sorted(r for r, _, _ in ps if r != "companion")
         if b.get("companion") and not any(r == "companion" for r, _, _ in ps):
             errs.append("%s: its manifest should flash its companion program at 0x10000" % env)
+        if b.get("companion") and json.load(open(manifest_path(env), encoding="utf-8")).get("new_install_prompt_erase") is not True:
+            # ESP Web Tools erases the whole chip on a new install unless it is
+            # told to ask, and then its "erase" box starts unticked. Erasing
+            # would take the companion program's saves with it (the critters).
+            errs.append("%s: its manifest needs \"new_install_prompt_erase\": true, or the flasher wipes the device" % env)
         if b.get("companion") and b.get("merged"):
             errs.append("%s: no merged image for a board that shares its flash" % env)
         if roles != ["boot_app0", "bootloader", "firmware", "partitions"]:
