@@ -1,4 +1,5 @@
 // Waveshare ESP32-S3-Touch-AMOLED-2.06 watch -- see include/watch206.h.
+// Updates over WiFi: signed with OTA_SIGNING_KEY (set 2026-12-24).
 //
 // Pins, from Waveshare's documentation for the board (the same ones
 // Critterlink's watch build has run on since 2026-12):
