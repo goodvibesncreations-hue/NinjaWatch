@@ -323,6 +323,25 @@ jobs:
           pattern: fw-*
           path: fw
 
+      - name: Fetch the companion programs
+        # The watch's install puts Critterlink in its own slot next to
+        # NinjaWatch (partitions_watch206.csv). It comes from Critterlink's
+        # public site, as the watch's own Critterlink updates do. If it cannot
+        # be fetched, the watch (an optional board) sits this release out
+        # rather than ship an install that would leave Critterlink off.
+        run: |
+          url="https://goodvibesncreations-hue.github.io/critterlink/fw/watch206/firmware.bin"
+          if [ -d fw/fw-watch206 ]; then
+            if curl -fsSL --retry 3 -o critterlink-watch206.bin "$url" && \
+               [ "$(head -c1 critterlink-watch206.bin | od -An -tx1 | tr -d ' ')" = "e9" ] && \
+               [ "$(stat -c %s critterlink-watch206.bin)" -le 3145728 ]; then
+              ls -l critterlink-watch206.bin
+            else
+              echo "::warning::Could not fetch Critterlink for the watch; watch206 is left out of this release."
+              rm -rf fw/fw-watch206 critterlink-watch206.bin
+            fi
+          fi
+
       - name: Assemble the release files
         # Every file each board's manifest flashes, under the name the
         # manifest gives it, plus a merged image for the boards that have one.

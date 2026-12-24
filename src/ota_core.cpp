@@ -192,7 +192,22 @@ const char* failWords(Fail f) {
     }
 }
 
-bool available() { return esp_ota_get_next_update_partition(nullptr) != nullptr; }
+// The slot an update goes into. Everywhere else that is simply the other
+// app slot. The Waveshare watch holds two programs, two slots each
+// (partitions_watch206.csv): Critterlink in app0/app1, NinjaWatch in nw0/nw1.
+// The library's "next" slot would walk from nw1 into Critterlink's app0, so
+// the watch names its own pair instead.
+static const esp_partition_t* nextSlot() {
+#if defined(WATCH206)
+    const esp_partition_t* run = esp_ota_get_running_partition();
+    const char* want = (run && strcmp(run->label, "nw0") == 0) ? "nw1" : "nw0";
+    return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, want);
+#else
+    return esp_ota_get_next_update_partition(nullptr);
+#endif
+}
+
+bool available() { return nextSlot() != nullptr; }
 
 const char* runningSlot() {
     const esp_partition_t* p = esp_ota_get_running_partition();
@@ -252,7 +267,7 @@ bool takeAvailableNotice() {
 
 const char* buildName()      { return SQW_ENV; }
 uint32_t maxImageSize() {
-    const esp_partition_t* p = esp_ota_get_next_update_partition(nullptr);
+    const esp_partition_t* p = nextSlot();
     return p ? p->size : 0;
 }
 
@@ -327,7 +342,7 @@ const char* takeBootNote(const char** sub, bool* good) {
 void refreshOther() {
     s_otherOk     = false;
     s_otherVer[0] = '\0';
-    const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
+    const esp_partition_t* other = nextSlot();
     if (!other) return;
 
     // Rolled back or never finished: the bootloader will not take it.
@@ -362,7 +377,7 @@ const char* otherVersion() { return s_otherOk ? s_otherVer : nullptr; }
 
 Fail switchToOther() {
     refreshOther();
-    const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
+    const esp_partition_t* other = nextSlot();
     // set_boot_partition verifies the whole image before it agrees.
     if (!s_otherOk || !other || esp_ota_set_boot_partition(other) != ESP_OK) return Fail::DAMAGED;
     Preferences p;
@@ -384,7 +399,7 @@ bool restartPending() { return s_restart; }
 
 Fail begin(uint32_t size, const uint8_t* sig, uint8_t sigLen) {
     abort();
-    const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
+    const esp_partition_t* target = nextSlot();
     if (!target) return Fail::WRITE_ERROR;
     if (size < 1024 || size > target->size) return Fail::TOO_BIG;
     if (!sig || sigLen == 0 || sigLen > sizeof s_sig) return Fail::BAD_SIGNATURE;

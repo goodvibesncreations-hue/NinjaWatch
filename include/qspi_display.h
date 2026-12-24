@@ -3,7 +3,10 @@
 // uses the same rotation so screen coordinates agree with the touch driver.
 #pragma once
 #include <TFT_eSPI.h>
-#if defined(WIO_TRACKER_L2_PRO)
+#if defined(WATCH206)
+#include "watch206.h"
+namespace QspiPanel = Watch206;
+#elif defined(WIO_TRACKER_L2_PRO)
 #include "wio_l2.h"
 namespace QspiPanel = WioL2;
 #else

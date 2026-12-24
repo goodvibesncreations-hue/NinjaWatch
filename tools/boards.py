@@ -63,10 +63,16 @@ def manifest_path(env):
 def parts(env):
     """(role, file name, offset) for each part the board's manifest flashes."""
     m = json.load(open(manifest_path(env), encoding="utf-8"))
+    b = BY_ENV.get(env, {})
+    app_at = int(b.get("app_at", "0x10000"), 16)
+    # A board that shares its flash with another program (the Waveshare watch
+    # and Critterlink): its own app sits higher up, and the part at 0x10000 is
+    # the other program, fetched by the release rather than built here.
     out = []
     for p in m["builds"][0]["parts"]:
         off = p["offset"]
-        role = ("firmware" if off == 0x10000 else "partitions" if off == 0x8000
+        role = ("firmware" if off == app_at else "companion" if off == 0x10000 and b.get("companion")
+                else "partitions" if off == 0x8000
                 else "boot_app0" if off == 0xE000 else "bootloader" if off < 0x8000 else None)
         if role is None:
             sys.exit("::error::%s: a part at 0x%x is not one this script knows" % (env, off))
@@ -194,7 +200,11 @@ def cmd_check():
             ps = parts(env)
         except SystemExit as e:
             errs.append(str(e)); continue
-        roles = sorted(r for r, _, _ in ps)
+        roles = sorted(r for r, _, _ in ps if r != "companion")
+        if b.get("companion") and not any(r == "companion" for r, _, _ in ps):
+            errs.append("%s: its manifest should flash its companion program at 0x10000" % env)
+        if b.get("companion") and b.get("merged"):
+            errs.append("%s: no merged image for a board that shares its flash" % env)
         if roles != ["boot_app0", "bootloader", "firmware", "partitions"]:
             errs.append("%s: its manifest should flash bootloader, table, otadata and app, has %s" % (env, roles))
         fw = [p for r, p, _ in ps if r == "firmware"]
@@ -255,6 +265,12 @@ def cmd_assemble(fwdir):
             continue
         built.append(env)
         for role, name, _ in parts(env):
+            if role == "companion":
+                # Fetched into the working directory before this runs.
+                if not os.path.isfile(name) or os.path.getsize(name) < 65536:
+                    sys.exit("::error::%s needs %s, its companion program, fetched first" % (env, name))
+                owner[name] = env
+                continue
             src = os.path.join(d, role + ".bin")
             if not os.path.isfile(src):
                 sys.exit("::error::%s's build has no %s.bin" % (env, role))

@@ -106,7 +106,7 @@ static bool s_senseNoBleBoot = false;   // this boot skipped Bluetooth for it
 #else
 #define SQW_FRAME_FORCE_INTERNAL 0
 #endif
-#if defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO)
+#if defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
 #include "qspi_display.h"
 #endif
 #if defined(FREENOVE_S3_35)
@@ -642,6 +642,8 @@ constexpr bool PANEL_NEEDS_INVERSION = true;
 // M5GFX sets invert for the StickS3's ST7789P3 and the Cardputer's ST7789V2.
 // Confirmed on the stick 2026-10-04.
 constexpr bool PANEL_NEEDS_INVERSION = true;
+#elif defined(WATCH206)
+constexpr bool PANEL_NEEDS_INVERSION = false;   // an AMOLED: never inverted
 #elif defined(WIO_TRACKER_L2_PRO)
 constexpr bool PANEL_NEEDS_INVERSION = true;
 #elif defined(FREENOVE_S3_35)
@@ -744,7 +746,7 @@ CrowPanelTFT        tft;
 // Likewise not a TFT_eSPI: a MIPI-DSI panel driven by M5GFX, wearing the
 // library's interface for the same reason -- see tab5_display.h.
 Tab5TFT             tft;
-#elif defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO)
+#elif defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
 // Likewise not a TFT_eSPI: an ST77922 on a four-lane QSPI bus, wearing the
 // library's interface for the same reason -- see qspi_display.h.
 QspiTFT             tft;
@@ -945,7 +947,7 @@ uint8_t             screenRotation = 1;
 // a Tab5 2026-11-30.
 // The Wio Tracker L2 Pro is fixed too, but its panel is portrait as wired:
 // it stays at 1, its landscape, as PR #170 ran it.
-#if defined(TAB5) || defined(CROWPANEL7) || defined(WIO_TRACKER_L2_PRO)
+#if defined(TAB5) || defined(CROWPANEL7) || defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
 #define SQW_FIXED_LANDSCAPE 1
 #endif
 // Timestamp of the last screen/rotation change — drives a brief CRT
@@ -999,9 +1001,9 @@ static uint8_t madctlRotationBits(uint8_t rotation) {
 // setRotation(), since the rotation-dependent bits above have to be
 // reissued alongside it either way.
 static void applyColorOrder() {
-#if defined(WIO_TRACKER_L2_PRO)
+#if defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
     FramePush::busLock();
-    WioL2::colorOrder(Settings::rgbSwapped());
+    QspiPanel::colorOrder(Settings::rgbSwapped());
     FramePush::busUnlock();
 #else
 #ifdef TFT_RGB_ORDER
@@ -1039,6 +1041,10 @@ static uint16_t CAP_NY_MIN = CROW_CAP_NY_MIN, CAP_NY_MAX = CROW_CAP_NY_MAX;
 // M5GFX reports panel pixels of the rotated panel; a divide by TAB5_SCALE.
 static uint16_t CAP_NX_MIN = TAB5_CAP_NX_MIN, CAP_NX_MAX = TAB5_CAP_NX_MAX;
 static uint16_t CAP_NY_MIN = TAB5_CAP_NY_MIN, CAP_NY_MAX = TAB5_CAP_NY_MAX;
+#elif defined(WATCH206)
+// Watch206::readTouch() hands back the virtual panel's own pixels.
+static uint16_t CAP_NX_MIN = 0, CAP_NX_MAX = 239;
+static uint16_t CAP_NY_MIN = 0, CAP_NY_MAX = 319;
 #elif defined(WIO_TRACKER_L2_PRO)
 static uint16_t CAP_NX_MIN = 239, CAP_NX_MAX = 0;
 static uint16_t CAP_NY_MIN = 319, CAP_NY_MAX = 0;
@@ -3183,6 +3189,11 @@ static bool readTouchRaw(int16_t& a, int16_t& b) {
         }
         return false;
     }
+#elif defined(WATCH206)
+    uint16_t x, y;
+    if (!Watch206::readTouch(x, y)) return false;
+    a = (int16_t)x; b = (int16_t)y;
+    return true;
 #elif defined(FREENOVE_S3_35)
     uint16_t x, y;
     if (!St77922Touch::read(x, y)) return false;
@@ -3374,7 +3385,7 @@ static bool s_screenDimmed = false;
 // every byte of touch traffic would read as a press.
 // SQUACHSIM_BOOT is the browser emulator's drawn BOOT button (simBootPress
 // below); no board defines it.
-#if (defined(ESP32) && (!defined(SQW_S3) || defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO)) && !defined(CROWPANEL7) && !defined(TAB5) && !defined(WAVESHARE_C5)) || defined(SQUACHSIM_BOOT)
+#if (defined(ESP32) && (!defined(SQW_S3) || defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)) && !defined(CROWPANEL7) && !defined(TAB5) && !defined(WAVESHARE_C5)) || defined(SQUACHSIM_BOOT)
 #define SQW_BOOT_BTN 1
 #else
 #define SQW_BOOT_BTN 0
@@ -3422,6 +3433,8 @@ static const uint32_t POCKET_NOTE_MS = 4000;
 static const char* const POCKET_HOW = "Press the crown to wake";
 #elif defined(WIO_TRACKER_L2_PRO)
 static const char* const POCKET_HOW = "Press WAKE or BOOT to wake";
+#elif defined(WATCH206)
+static const char* const POCKET_HOW = "Press a side button to wake";
 #elif defined(TDECK_PLUS)
 static const char* const POCKET_HOW = "Press the trackball to wake";
 #elif defined(MEOWKIT)
@@ -3535,8 +3548,8 @@ static void applyBrightness() {
     // writing to GPIO 0, 1 and 2 -- and on this board GPIO1 is the touch chip
     // select. Three shots in the foot from what looks like dead code.
     ledcWrite(TFT_BL, duty);
-#elif defined(WIO_TRACKER_L2_PRO)
-    WioL2::backlight(s_crownDark && s_screenDimmed ? 0 : duty);
+#elif defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
+    QspiPanel::backlight(s_crownDark && s_screenDimmed ? 0 : duty);
 #elif defined(TDECK_PLUS)
     if (s_crownDark && s_screenDimmed) duty = 0;   // POCKET MODE is OFF, whatever DIM LEVEL says
     tdeckBacklight(duty);   // a stepped driver chip, not a PWM pin
@@ -5696,6 +5709,10 @@ static void sticksPowerUp() {
 }
 #endif
 
+#if defined(WATCH206)
+// The SYSTEM page's BATTERY row and the lava lamp, from the AXP2101.
+void boardBatteryLine(char* out, size_t n) { Watch206::batteryLine(out, n); }
+#endif
 #if defined(MEOWKIT)
 // The SYSTEM page's BATTERY row, from the AXP173 (meowkit_board.cpp).
 void boardBatteryLine(char* out, size_t n) { MeowKit::batteryLine(out, n); }
@@ -6959,7 +6976,7 @@ void setup() {
 #if !defined(AWOK) && !defined(RLPHANTOM) && !defined(RLPHANTOM_R) && !defined(SQW_S3) && !defined(CROWPANEL7) && !defined(CYD32C) && !defined(CYD35C) && !defined(TAB5) && !defined(WAVESHARE_C5) && !defined(WS_C5_35)
     pinMode(21, OUTPUT); digitalWrite(21, HIGH);
 #endif
-#if defined(WIO_TRACKER_L2_PRO)
+#if defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
     // Panel power and backlight are on I2C. WioL2::begin() sequences both.
 #elif defined(SQW_S3)
     // GPIO27 and GPIO32 are the S3's PSRAM lines: touching either hangs the
@@ -7202,8 +7219,8 @@ void setup() {
         CrowBL::set(24);
 #elif defined(TAB5)
         Tab5Panel::backlight(24);
-#elif defined(WIO_TRACKER_L2_PRO)
-        WioL2::backlight(24);
+#elif defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
+        QspiPanel::backlight(24);
 #elif defined(TDECK_PLUS)
         tdeckBacklight(24);
 #elif defined(WAVESHARE_C5)
@@ -7408,6 +7425,13 @@ void setup() {
 #if SQW_TRACKBALL
     tdeckBallBegin();                     // the joystick and A/B: a cursor beside the touch panel
 #endif
+#elif defined(WATCH206)
+    // The FT3168 came up with the panel (Watch206::begin), and reports the
+    // virtual panel's own pixels: nothing to calibrate.
+    usingCapTouch = Watch206::touchBegin();
+    Serial.println(usingCapTouch ? "Watch 2.06 -- FT3168 touch answered."
+                                 : "Watch 2.06 -- FT3168 did not answer; no touch.");
+    uiClearSetBatterySource(Watch206::battery);
 #elif defined(WIO_TRACKER_L2_PRO)
     usingCapTouch = Gt911::begin();
     uiClearSetBatterySource(boardBatteryState);
@@ -7546,7 +7570,7 @@ void setup() {
         uint32_t windowStart = millis();
         while (millis() - windowStart < 1200) {
             int16_t a, b;
-#if defined(CROWPANEL7) || defined(CYD32C) || defined(CYD35C) || defined(SQW_SMALL) || defined(FREENOVE_S3_35) || defined(TDECK_PLUS) || defined(WIO_TRACKER_L2_PRO) || defined(TAB5) || defined(WAVESHARE_C5) || defined(WS_C5_35) || defined(FREENOVE_S3)
+#if defined(CROWPANEL7) || defined(CYD32C) || defined(CYD35C) || defined(SQW_SMALL) || defined(FREENOVE_S3_35) || defined(TDECK_PLUS) || defined(WIO_TRACKER_L2_PRO) || defined(TAB5) || defined(WAVESHARE_C5) || defined(WS_C5_35) || defined(FREENOVE_S3) || defined(WATCH206)
             // The GT911 (and the ST77922's touch, and the Waveshare C5's
             // FT6336) is neither of the two below; the two-way dispatch polled
             // a capacitive controller that is not on this bus, a hundred bus
@@ -7620,7 +7644,7 @@ void setup() {
         runTouchCalibration();
     }
 #endif
-#if defined(CROWPANEL7) || defined(FREENOVE_S3_35) || defined(TAB5) || defined(MEOWKIT)
+#if defined(CROWPANEL7) || defined(FREENOVE_S3_35) || defined(TAB5) || defined(MEOWKIT) || defined(WATCH206)
     // Never on first boot here. The GT911 (and the ST77922's own touch, and
     // the MeowKit's FT6336)
     // reports panel pixels, so the compiled-in fit is already the identity
@@ -7668,8 +7692,8 @@ void setup() {
     CrowBL::set(24);
 #elif defined(TAB5)
     Tab5Panel::backlight(24);
-#elif defined(WIO_TRACKER_L2_PRO)
-    WioL2::backlight(24);
+#elif defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
+    QspiPanel::backlight(24);
 #elif defined(TDECK_PLUS)
     tdeckBacklight(24);
 #elif defined(WAVESHARE_C5)
@@ -8027,8 +8051,8 @@ static inline void pushFrame(int x, int y) {
 #endif
     if (frame.getColorDepth() != 8 ||
         !FramePush::push(tft, frame.buf(), frame.bufW(), frame.bufH(), x, y)) {
-#if defined(WIO_TRACKER_L2_PRO)
-        WioL2::pushFallback(frame.buf(), frame.bufW(), frame.bufH());
+#if defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
+        QspiPanel::pushFallback(frame.buf(), frame.bufW(), frame.bufH());
 #else
         frame.pushSprite(x, y);
 #endif
@@ -8930,8 +8954,8 @@ static bool     s_chargeWanted = false;
 static uint32_t s_chargeAt = 0, s_chargeLitAt = 0, s_chargeLitUntil = 0, s_chargeDrawnAt = 0;
 
 static void chargeBacklight(uint8_t duty) {
-#if defined(WIO_TRACKER_L2_PRO)
-    WioL2::backlight(duty);
+#if defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
+    QspiPanel::backlight(duty);
 #elif defined(CROWPANEL7)
     CrowBL::set(duty);
 #elif defined(TAB5)
@@ -9174,8 +9198,8 @@ static void cbdPowerOff() {
     Serial.println("[power] OFF: deep sleep, BOOT wakes it");
     FramePush::asyncWait();
     FramePush::busLock();
-#if defined(WIO_TRACKER_L2_PRO)
-    WioL2::sleep();
+#if defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
+    QspiPanel::sleep();
 #elif defined(FREENOVE_S3_35)
     St77922::writeReg(0x28, nullptr, 0);   // DISPOFF
     St77922::writeReg(0x10, nullptr, 0);   // SLPIN
@@ -9340,8 +9364,11 @@ void loop() {
 #if SQW_BOOT_BTN
     bootButtonTick(millis());
 #endif
-#if defined(WIO_TRACKER_L2_PRO)
-    if (WioL2::wakePressed(millis())) {
+#if defined(WATCH206)
+    Watch206::poll(millis());   // the bands, the battery and the CRITTERLINK switch
+#endif
+#if defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
+    if (QspiPanel::wakePressed(millis())) {
         if (chargeModeOn()) exitChargeMode();
         else pocketPress(millis());
     }
@@ -13559,6 +13586,8 @@ void loop() {
             info.boardName = "meowkit LAB";
 #elif defined(FREENOVE_S3_35)
             info.boardName = "freenove-s3-35 BETA";
+#elif defined(WATCH206)
+            info.boardName = "watch206 BETA";
 #elif defined(FREENOVE_S3_40)
             info.boardName = "freenove-s3-40";
 #elif defined(WS_C5_35)

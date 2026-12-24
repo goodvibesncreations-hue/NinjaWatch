@@ -1,0 +1,32 @@
+{
+  "name": "NinjaWatch + Critterlink (Waveshare ESP32-S3 AMOLED 2.06 watch)",
+  "version": "0.0.0",
+  "new_install_prompt_erase": false,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "watch206-bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "watch206-partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "esp32-otadata.bin",
+          "offset": 57344
+        },
+        {
+          "path": "critterlink-watch206.bin",
+          "offset": 65536
+        },
+        {
+          "path": "watch206-firmware.bin",
+          "offset": 6619136
+        }
+      ]
+    }
+  ]
+}

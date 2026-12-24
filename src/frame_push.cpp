@@ -743,8 +743,8 @@ static void pusherTask(void*) {
         xSemaphoreTake(s_go, portMAX_DELAY);
         xSemaphoreTakeRecursive(s_bus, portMAX_DELAY);
         if (!pushNow(*s_tft, s_jobSrc, s_jobW, s_jobH, s_jobX, s_jobY)) {
-#if defined(WIO_TRACKER_L2_PRO)
-            WioL2::pushFallback(s_jobSrc, s_jobW, s_jobH);
+#if defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
+            QspiPanel::pushFallback(s_jobSrc, s_jobW, s_jobH);
 #elif !SQW_PUSH_QSPI
             // A shape it does not know, or the switch is off: the library's
             // own 8-bit image push, from here, so the frame still arrives.
