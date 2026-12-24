@@ -111,8 +111,6 @@ uint32_t batAt = 0;
 lgfx::LGFX_Sprite* band = nullptr;
 char    shownTop[40] = "";
 char    shownLow[40] = "";
-bool    lowArmed = false;
-uint32_t armedAt = 0;
 bool    touchDown = false, bandDown = false;
 int16_t bandTapX = -1, bandTapY = -1;
 
@@ -221,7 +219,6 @@ void switchNow() {
     Serial.printf("[watch] switching to Critterlink in %s\n", other->label);
     if (esp_ota_set_boot_partition(other) != ESP_OK) {
         Serial.println("[watch] could not select Critterlink's slot");
-        lowArmed = false;
         return;
     }
     FramePush::asyncWait();
@@ -271,29 +268,42 @@ void drawTop() {
     face.pushImage(0, 0, FACE_W, TOP, reinterpret_cast<const lgfx::swap565_t*>(band->getBuffer()));
 }
 
-constexpr int PILL_X = 70, PILL_Y = 14, PILL_W = FACE_W - 140, PILL_H = 46;
-
 void drawLow() {
-    char key[40];
-    snprintf(key, sizeof key, "%d|%d", other ? 1 : 0, (int)lowArmed);
-    if (strcmp(key, shownLow) == 0) return;
-    strncpy(shownLow, key, sizeof shownLow - 1);
+    if (shownLow[0]) return;   // the build's name only: drawn once
+    strcpy(shownLow, "x");
     band->fillScreen(0);
     band->setTextDatum(lgfx::middle_center);
-    if (other) {
-        const uint16_t edge = lowArmed ? 0xFFE0 : 0x07E0;
-        band->fillRoundRect(PILL_X, PILL_Y, PILL_W, PILL_H, PILL_H / 2, lowArmed ? 0x3180 : 0x0120);
-        band->drawRoundRect(PILL_X, PILL_Y, PILL_W, PILL_H, PILL_H / 2, edge);
-        band->setFont(&lgfx::fonts::Font4);
-        band->setTextColor(edge);
-        band->drawString(lowArmed ? "TAP AGAIN" : "CRITTERLINK  >", FACE_W / 2, PILL_Y + PILL_H / 2 + 1);
-    }
     band->setFont(&lgfx::fonts::Font2);
     band->setTextColor(0x7BEF);
     char ver[32];
     snprintf(ver, sizeof ver, "NINJAWATCH %s", FIRMWARE_VERSION);
-    band->drawString(ver, FACE_W / 2, other ? 80 : LOW_H / 2);
+    band->drawString(ver, FACE_W / 2, LOW_H / 2);
     face.pushImage(0, LOW_Y, FACE_W, LOW_H, reinterpret_cast<const lgfx::swap565_t*>(band->getBuffer()));
+}
+
+// Three quick clicks of BOOT (GPIO0, the side button): Critterlink. Watched
+// here as well as by the app's own BOOT handling, which still sees each click.
+void bootClicks(uint32_t now) {
+    static bool was = false;
+    static uint32_t downAt = 0, lastAt = 0;
+    static uint8_t clicks = 0;
+    const bool down = digitalRead(0) == LOW;
+    if (down && !was) downAt = now;
+    if (!down && was) {
+        const uint32_t held = now - downAt;
+        if (held > 30 && held < 600) {
+            clicks = (now - lastAt < 600) ? clicks + 1 : 1;
+            lastAt = now;
+            if (clicks >= 3) {
+                clicks = 0;
+                if (other) switchNow();
+                else Serial.println("[watch] three clicks, but Critterlink isn't installed");
+            }
+        } else {
+            clicks = 0;
+        }
+    }
+    was = down;
 }
 }  // namespace
 
@@ -313,6 +323,7 @@ bool begin() {
     band->setColorDepth(16);
     band->setPsram(true);
     if (!band->createSprite(FACE_W, LOW_H)) { delete band; band = nullptr; }
+    pinMode(0, INPUT_PULLUP);   // BOOT: three clicks open Critterlink
     Serial.printf("[watch] CO5300 ready, 410x502, app at 410x%d under a %d-row band\n", OUT_H, TOP);
     return true;
 }
@@ -447,17 +458,8 @@ void poll(uint32_t now) {
     if (!up) return;
     if (!otherLooked) lookForOther();
     if (batAt == 0 || now - batAt > 15000) { readBattery(); batAt = now ? now : 1; }
-    if (bandTapY >= 0) {
-        const int tx = bandTapX, ty = bandTapY;
-        bandTapX = bandTapY = -1;
-        if (other && ty >= LOW_Y + PILL_Y - 10 && ty < LOW_Y + PILL_Y + PILL_H + 10 &&
-            tx >= PILL_X - 10 && tx < PILL_X + PILL_W + 10) {
-            if (lowArmed) { switchNow(); return; }
-            lowArmed = true;
-            armedAt = now;
-        }
-    }
-    if (lowArmed && now - armedAt > 4000) lowArmed = false;
+    bandTapX = bandTapY = -1;   // the bands are not buttons
+    bootClicks(now);
     if (!band || FramePush::pushHoldsBus()) return;
     static uint32_t drawnAt = 0;
     if (now - drawnAt < 250) return;

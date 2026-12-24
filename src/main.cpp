@@ -9365,7 +9365,7 @@ void loop() {
     bootButtonTick(millis());
 #endif
 #if defined(WATCH206)
-    Watch206::poll(millis());   // the bands, the battery and the CRITTERLINK switch
+    Watch206::poll(millis());   // the bands, the battery and BOOT's triple click to Critterlink
 #endif
 #if defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
     if (QspiPanel::wakePressed(millis())) {

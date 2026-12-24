@@ -10,11 +10,11 @@
 //
 //   rows   0..96   the clock and battery
 //   rows  97..403  the app
-//   rows 404..501  the program switch (CRITTERLINK) and the build's name
+//   rows 404..501  the build's name
 //
 // The same watch can hold Critterlink: partitions_watch206.csv gives each
-// program two slots. The switch in the lower band only shows when
-// Critterlink's slot holds a program.
+// program two slots. Three quick clicks of the BOOT side button open
+// Critterlink when its slot holds a program (nothing on screen for it).
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -41,7 +41,7 @@ void pushFallback(const uint8_t* rgb332, int width, int height);
 // of the bands (those taps are the watch's own: see poll()).
 bool touchBegin();
 bool readTouch(uint16_t& x, uint16_t& y);
-// From loop(): the battery reading, the bands, and the program switch.
+// From loop(): the battery reading, the bands, and BOOT's triple click.
 void poll(uint32_t now);
 // The battery as the home screen and SYSTEM page want it.
 bool battery(uint8_t& pct, bool& charging);
