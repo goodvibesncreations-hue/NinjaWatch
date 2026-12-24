@@ -1,5 +1,6 @@
 // SquachWatch-CYD — DetectionEngine implementation
 #include "detection.h"
+#include "pcap_capture.h"
 #include "trail.h"
 
 #include "places.h"
@@ -875,6 +876,7 @@ volatile bool g_sniffMuted = false;
 
 static void onWifiFrame(const uint8_t* frame, uint16_t sigLen, uint16_t avail, int8_t rssi, uint8_t channel) {
     s_wifiRaw++;
+    Pcap::feed(frame, sigLen < avail ? sigLen : avail, rssi, channel);   // raw .pcap, if a capture is running
     if (!g_engine) return;
     {
         const uint8_t ch = channel;

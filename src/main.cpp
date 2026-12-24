@@ -187,6 +187,7 @@ static void cydGpsTick(uint32_t now);
 #include "lora_sniffer.h"   // the watch's SX1262; inline no-ops elsewhere
 #include "lora_profiles.h"  // meshPresetFind, for LORASET PRESET
 #include "wardrive.h"
+#include "pcap_capture.h"
 #include "wigle_up.h"
 #include "encounters.h"
 #include "ui_bingo.h"
@@ -4918,6 +4919,7 @@ volatile bool g_consoleBuzz = false;  // BUZZ: play the alert pattern now and re
 volatile bool g_consoleRtc = false;   // RTC: read the clock chip (watch)
 volatile bool g_consolePmu = false;   // PMU: dump the power chip's registers (watch)
 volatile uint8_t g_consoleGps = 0;    // GPS, WARDRIVE and WIGLE commands: the S3 Plus's GNSS (watch)
+volatile uint8_t g_consolePcap = 0;   // PCAP: 1 on, 2 off, 3 dump, 4 clear, 5 status
 volatile int32_t g_consoleFakeLat7 = 0, g_consoleFakeLon7 = 0;   // GPS FAKE lat lon
 
 #ifdef BENCH_TOOLS
@@ -8433,6 +8435,31 @@ static void wigleExport(bool includeFake) {
     usbWriteAll(buf, (size_t)n);
 }
 
+static void pcapTick() {
+    const uint8_t cmd = g_consolePcap;
+    if (!cmd) return;
+    g_consolePcap = 0;
+    if (!Pcap::available()) Pcap::begin();
+    if (cmd == 1) {
+        if (!Pcap::capturing()) Pcap::toggle();
+        Serial.printf("[pcap] capturing on the sniffer's channels; DUMP when done (%lu KB buffer)\n",
+                      (unsigned long)(Pcap::capacity() / 1024));
+    } else if (cmd == 2) {
+        if (Pcap::capturing()) Pcap::toggle();
+    } else if (cmd == 3) {
+        Serial.printf("[pcap] dumping %lu bytes, %lu frames -- tools/wifi_pcap_pull.py turns this into a .pcap\n",
+                      (unsigned long)Pcap::bytes(), (unsigned long)Pcap::frames());
+        Pcap::dumpUsb(usbWriteAll);
+    } else if (cmd == 4) {
+        Pcap::clear();
+    } else if (cmd == 5) {
+        Serial.printf("[pcap] %s, %lu frames, %lu/%lu bytes%s\n",
+                      Pcap::capturing() ? "CAPTURING" : "stopped", (unsigned long)Pcap::frames(),
+                      (unsigned long)Pcap::bytes(), (unsigned long)Pcap::capacity(),
+                      Pcap::full() ? " (FULL)" : "");
+    }
+}
+
 static void gpsTick() {
     const uint8_t cmd = g_consoleGps;
     if (cmd) g_consoleGps = 0;
@@ -10039,6 +10066,7 @@ void loop() {
         }
     }
     gpsTick();
+    pcapTick();
 #endif
 #if defined(CARDPUTER_ADV) && SQW_DEVTOOLS
     if (s_devSdCat) {

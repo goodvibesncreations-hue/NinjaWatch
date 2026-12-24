@@ -132,6 +132,7 @@ extern volatile bool g_consolePowerLog;   // main.cpp: POWERLOG, the power diary
 extern volatile bool g_consoleRadioTest;
 extern volatile bool g_consolePmu;
 extern volatile uint8_t g_consoleGps;
+extern volatile uint8_t g_consolePcap;
 extern volatile int32_t g_consoleFakeLat7, g_consoleFakeLon7;
 extern volatile bool g_consoleRtc;
 extern volatile bool g_consoleBuzz;
@@ -849,6 +850,13 @@ void pollSerial() {
         if (strcasecmp(line, "WIGLE") == 0)        { g_consoleGps = 7; continue; }
         if (strcasecmp(line, "WIGLE ALL") == 0)    { g_consoleGps = 8; continue; }
         if (strcasecmp(line, "WIGLE CLEAR") == 0)  { g_consoleGps = 9; continue; }
+        // PCAP: capture the WiFi frames the sniffer already hears into a
+        // .pcap for Wireshark. ON/OFF, DUMP (stream over USB), CLEAR, STATUS.
+        if (strcasecmp(line, "PCAP ON") == 0)     { g_consolePcap = 1; continue; }
+        if (strcasecmp(line, "PCAP OFF") == 0)    { g_consolePcap = 2; continue; }
+        if (strcasecmp(line, "PCAP DUMP") == 0)   { g_consolePcap = 3; continue; }
+        if (strcasecmp(line, "PCAP CLEAR") == 0)  { g_consolePcap = 4; continue; }
+        if (strcasecmp(line, "PCAP STATUS") == 0) { g_consolePcap = 5; continue; }
         // ENCOUNTER <0-8>, for the bench: that random encounter, now (the
         // order of Encounters::Kind: DRIFTER GOBLIN ICONS ZOOMIES KAIJU LOST
         // TWIN ABDUCT ELDER). ENCOUNTER <n> SHINY makes it a shiny.
