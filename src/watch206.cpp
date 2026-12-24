@@ -24,11 +24,16 @@
 namespace Watch206 {
 namespace {
 constexpr int FACE_W = 410, FACE_H = 502;
-// The app runs upright, 240 x 320 (rotation 0), scaled 502/320 = 1.57x to
-// 376 x 502: the whole face top to bottom, with 17 black columns each side.
-// (Landscape fitted the face's width only: 1.28x, a third smaller.)
+// The app runs upright, 240 x 320 (rotation 0), scaled into a safe rectangle
+// that clears the screen's rounded corners: 348 x 462, centred, with 31 black
+// columns each side and 20 black rows top and bottom. Black is an AMOLED's
+// "off", so those margins are invisible -- they just keep the app's own
+// edges (the top status bar, the row boxes, the bottom buttons) out of the
+// corners, where they were being clipped. The scale (1.45x) still shows the
+// app a third larger than the old landscape fit did.
 constexpr int APP_W = PANEL_W, APP_H = PANEL_H;
-constexpr int OUT_W = 376, OUT_X = (FACE_W - OUT_W) / 2;   // 17
+constexpr int OUT_W = 348, OUT_X = (FACE_W - OUT_W) / 2;   // 31
+constexpr int OUT_H = 462, OUT_Y = (FACE_H - OUT_H) / 2;   // 20
 constexpr int ROWS = 16;                   // face rows per push
 constexpr int I2C_PORT = 0;
 constexpr uint8_t AXP = 0x34;
@@ -117,19 +122,21 @@ void pushBrightness() {
     brightSent = bright;
 }
 
-// App rows [r0, r1], scaled, out to the face in whole 410-pixel rows.
+// App rows [r0, r1], scaled into the safe rectangle, out to the face in whole
+// 410-pixel rows. Face rows outside [OUT_Y, OUT_Y+OUT_H) stay black (begin()
+// cleared the screen once, and nothing writes there after).
 void present(int r0, int r1) {
     if (!up || !shadow || r1 < r0) return;
     if (r0 < 0) r0 = 0;
     if (r1 > APP_H - 1) r1 = APP_H - 1;
-    int y0 = (r0 * FACE_H + APP_H - 1) / APP_H;       // first face row reading r0
-    int y1 = ((r1 + 1) * FACE_H - 1) / APP_H;         // last face row reading r1
-    if (y1 > FACE_H - 1) y1 = FACE_H - 1;
+    int y0 = OUT_Y + (r0 * OUT_H + APP_H - 1) / APP_H;      // first face row reading r0
+    int y1 = OUT_Y + ((r1 + 1) * OUT_H - 1) / APP_H;        // last face row reading r1
+    if (y1 > OUT_Y + OUT_H - 1) y1 = OUT_Y + OUT_H - 1;
     face.startWrite();
     for (int y = y0; y <= y1; y += ROWS) {
         const int n = (y1 - y + 1) < ROWS ? (y1 - y + 1) : ROWS;
         for (int r = 0; r < n; r++) {
-            const uint16_t* line = shadow + (size_t)((y + r) * APP_H / FACE_H) * APP_W;
+            const uint16_t* line = shadow + (size_t)((y + r - OUT_Y) * APP_H / OUT_H) * APP_W;
             uint16_t* o = out + r * FACE_W;
             for (int x = 0; x < FACE_W; x++) o[x] = srcX[x] < 0 ? 0 : line[srcX[x]];
         }
@@ -256,7 +263,7 @@ bool begin() {
     face.fillScreen(0);
     brightSent = 255;
     pushBrightness();
-    Serial.printf("[watch] CO5300 ready: the app upright at %dx%d\n", OUT_W, FACE_H);
+    Serial.printf("[watch] CO5300 ready: app upright %dx%d in a %dx%d safe area\n", APP_W, APP_H, OUT_W, OUT_H);
     return true;
 }
 
@@ -361,10 +368,10 @@ bool readTouch(uint16_t& x, uint16_t& y) {
     if (!up) return false;
     lgfx::touch_point_t tp;
     if (!face.getTouch(&tp, 1)) return false;
-    // Face pixels to the app's own: a finger on a black side column counts
-    // as the nearest edge, where the buttons are.
+    // Face pixels to the app's own: a finger on a black margin counts as the
+    // nearest edge, where the buttons and the scroll arrows are.
     int ax = (tp.x - OUT_X) * APP_W / OUT_W;
-    int ay = tp.y * APP_H / FACE_H;
+    int ay = (tp.y - OUT_Y) * APP_H / OUT_H;
     if (ax < 0) ax = 0;
     if (ax > APP_W - 1) ax = APP_W - 1;
     if (ay < 0) ay = 0;
