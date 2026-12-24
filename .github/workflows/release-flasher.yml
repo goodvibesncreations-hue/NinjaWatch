@@ -324,23 +324,26 @@ jobs:
           path: fw
 
       - name: Fetch the companion programs
-        # The watch's install puts Critterlink in its own slot next to
-        # NinjaWatch (partitions_watch206.csv). It comes from Critterlink's
-        # public site, as the watch's own Critterlink updates do. If it cannot
-        # be fetched, the watch (an optional board) sits this release out
-        # rather than ship an install that would leave Critterlink off.
+        # The watch's install puts two other programs in their own slots beside
+        # NinjaWatch (partitions_watch206.csv): Critterlink and Marauder. Each
+        # comes from its own public build. If any cannot be fetched, the watch
+        # (an optional board) sits this release out rather than ship an install
+        # that would leave a program off. The names, offsets and URLs live in
+        # tools/boards.json (companions); this reads them from there.
         run: |
-          url="https://goodvibesncreations-hue.github.io/critterlink/fw/watch206/firmware.bin"
-          if [ -d fw/fw-watch206 ]; then
-            if curl -fsSL --retry 3 -o critterlink-watch206.bin "$url" && \
-               [ "$(head -c1 critterlink-watch206.bin | od -An -tx1 | tr -d ' ')" = "e9" ] && \
-               [ "$(stat -c %s critterlink-watch206.bin)" -le 3145728 ]; then
-              ls -l critterlink-watch206.bin
+          [ -d fw/fw-watch206 ] || exit 0
+          ok=1
+          while IFS=$'\t' read -r name file url; do
+            if curl -fsSL --retry 3 -o "$file" "$url" \
+               && [ "$(head -c1 "$file" | od -An -tx1 | tr -d ' ')" = "e9" ] \
+               && [ "$(stat -c %s "$file")" -le 4194304 ]; then
+              echo "fetched $file ($(stat -c %s "$file") bytes)"
             else
-              echo "::warning::Could not fetch Critterlink for the watch; watch206 is left out of this release."
-              rm -rf fw/fw-watch206 critterlink-watch206.bin
+              echo "::warning::Could not fetch $name ($url); watch206 is left out of this release."
+              ok=0
             fi
-          fi
+          done < <(jq -r '.boards[] | select(.env=="watch206") | .companions[] | [.name,.file,.url] | @tsv' tools/boards.json)
+          [ "$ok" = 1 ] || rm -rf fw/fw-watch206 critterlink-watch206.bin marauder-watch206.bin
 
       - name: Assemble the release files
         # Every file each board's manifest flashes, under the name the

@@ -1,5 +1,5 @@
 {
-  "name": "NinjaWatch + Critterlink (Waveshare ESP32-S3 AMOLED 2.06 watch)",
+  "name": "NinjaWatch + Critterlink + Marauder (Waveshare ESP32-S3 AMOLED 2.06 watch)",
   "version": "0.0.0",
   "new_install_prompt_erase": true,
   "builds": [
@@ -25,6 +25,10 @@
         {
           "path": "watch206-firmware.bin",
           "offset": 6619136
+        },
+        {
+          "path": "marauder-watch206.bin",
+          "offset": 15007744
         }
       ]
     }

@@ -79,7 +79,11 @@
     { "env": "meowkit",           "chip": "esp32s3", "tool": "espressif32", "flash": "16MB", "status": "release", "merged": true,
       "files": ["*/meowkit_*"] },
     { "env": "watch206",          "chip": "esp32s3", "tool": "espressif32", "flash": "32MB", "status": "release", "optional": true,
-      "app_at": "0x650000", "companion": "critterlink",
+      "app_at": "0x650000",
+      "companions": [
+        {"name": "critterlink", "offset": "0x10000", "file": "critterlink-watch206.bin", "url": "https://goodvibesncreations-hue.github.io/critterlink/fw/watch206/firmware.bin"},
+        {"name": "marauder", "offset": "0xE50000", "file": "marauder-watch206.bin", "url": "https://github.com/goodvibesncreations-hue/ESP32Marauder/releases/download/watch206-latest/firmware.bin"}
+      ],
       "files": ["*/watch206*", "partitions_watch206.csv"] },
     { "env": "wio-tracker-l2-pro","chip": "esp32s3", "tool": "espressif32", "flash": "16MB", "status": "release", "merged": true, "owner": "valleytechsolutions",
       "files": ["*/wio_l2*", "*/ui_lora*", "*/lora_*"] },

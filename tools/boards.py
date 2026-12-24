@@ -60,6 +60,21 @@ def manifest_path(env):
     return os.path.join(ROOT, "web-flasher", "manifest-%s.json" % env)
 
 
+def companions(b):
+    """A board that shares its flash: the other programs loaded beside its own.
+    Each is fetched (not built here) and flashed at its offset. Back-compat:
+    an old single "companion" name means one program at 0x10000."""
+    out = []
+    if b.get("companion"):
+        out.append({"name": b["companion"], "offset": 0x10000,
+                    "file": b["companion"] + "-" + b["env"] + ".bin", "url": None})
+    for c in b.get("companions", []):
+        out.append({"name": c["name"], "offset": int(c["offset"], 16),
+                    "file": c.get("file", c["name"] + "-" + b["env"] + ".bin"),
+                    "url": c.get("url")})
+    return out
+
+
 def parts(env):
     """(role, file name, offset) for each part the board's manifest flashes."""
     m = json.load(open(manifest_path(env), encoding="utf-8"))
@@ -68,15 +83,21 @@ def parts(env):
     # A board that shares its flash with another program (the Waveshare watch
     # and Critterlink): its own app sits higher up, and the part at 0x10000 is
     # the other program, fetched by the release rather than built here.
+    comp_at = {c["offset"]: c for c in companions(b)}
     out = []
     for p in m["builds"][0]["parts"]:
         off = p["offset"]
-        role = ("firmware" if off == app_at else "companion" if off == 0x10000 and b.get("companion")
-                else "partitions" if off == 0x8000
-                else "boot_app0" if off == 0xE000 else "bootloader" if off < 0x8000 else None)
+        if off == app_at:          role = "firmware"
+        elif off in comp_at:       role = "companion"
+        elif off == 0x8000:        role = "partitions"
+        elif off == 0xE000:        role = "boot_app0"
+        elif off < 0x8000:         role = "bootloader"
+        else:                      role = None
         if role is None:
             sys.exit("::error::%s: a part at 0x%x is not one this script knows" % (env, off))
-        out.append((role, p["path"], off))
+        # A companion part carries the fetched file's name, not the manifest path.
+        name = comp_at[off]["file"] if role == "companion" else p["path"]
+        out.append((role, name, off))
     return out
 
 
@@ -200,15 +221,18 @@ def cmd_check():
             ps = parts(env)
         except SystemExit as e:
             errs.append(str(e)); continue
+        comps = companions(b)
         roles = sorted(r for r, _, _ in ps if r != "companion")
-        if b.get("companion") and not any(r == "companion" for r, _, _ in ps):
-            errs.append("%s: its manifest should flash its companion program at 0x10000" % env)
-        if b.get("companion") and json.load(open(manifest_path(env), encoding="utf-8")).get("new_install_prompt_erase") is not True:
+        n_comp = sum(1 for r, _, _ in ps if r == "companion")
+        if comps and n_comp != len(comps):
+            errs.append("%s: its manifest should flash each companion (%d) at its offset; found %d"
+                        % (env, len(comps), n_comp))
+        if comps and json.load(open(manifest_path(env), encoding="utf-8")).get("new_install_prompt_erase") is not True:
             # ESP Web Tools erases the whole chip on a new install unless it is
             # told to ask, and then its "erase" box starts unticked. Erasing
-            # would take the companion program's saves with it (the critters).
+            # would take a companion program's saves with it (the critters).
             errs.append("%s: its manifest needs \"new_install_prompt_erase\": true, or the flasher wipes the device" % env)
-        if b.get("companion") and b.get("merged"):
+        if comps and b.get("merged"):
             errs.append("%s: no merged image for a board that shares its flash" % env)
         if roles != ["boot_app0", "bootloader", "firmware", "partitions"]:
             errs.append("%s: its manifest should flash bootloader, table, otadata and app, has %s" % (env, roles))
