@@ -412,15 +412,6 @@ jobs:
           for p in ["web-flasher/manifest-%s.json" % e for e in envs]:
               m = json.load(open(p))
               m["version"] = "${{ env.VERSION }}"
-              # Cache-bust every part: GitHub Pages serves the file ignoring the
-              # query string, but the browser and the Pages CDN treat a new ?v=
-              # as a new URL, so a reflash right after a release never serves the
-              # previous build's bytes (which once read as "nothing changed").
-              ver = "${{ env.VERSION }}"
-              for _b in m.get("builds", []):
-                  for _part in _b.get("parts", []):
-                      _base = _part["path"].split("?", 1)[0]
-                      _part["path"] = _base + "?v=" + ver
               if name: m["release_name"] = name
               else:    m.pop("release_name", None)
               if news: m["whats_new"] = news
@@ -741,6 +732,33 @@ jobs:
             echo '}'
           } > _site/versions.json
           cat _site/versions.json
+
+      - name: Cache-bust served manifests
+        # The very last touch before the site ships: append ?v=<version> to
+        # every part path in every manifest actually served. GitHub Pages and
+        # its CDN serve the file ignoring the query, but the browser treats a
+        # new ?v= as a new URL, so a reflash right after a release can never be
+        # handed the previous build's cached bytes (which once looked to the
+        # user like "nothing changed"). Done here, after every file-existence
+        # check and copy loop has run against clean paths, so nothing upstream
+        # has to understand the query string.
+        run: |
+          python3 - <<'PY'
+          import json, glob, os
+          run_ver = "${{ env.VERSION }}"
+          for mf in glob.glob("_site/manifest-*.json") + glob.glob("_site/*/manifest-*.json"):
+              m = json.load(open(mf))
+              ver = str(m.get("version") or run_ver)
+              changed = False
+              for b in m.get("builds", []):
+                  for part in b.get("parts", []):
+                      base = part["path"].split("?", 1)[0]
+                      part["path"] = base + "?v=" + ver
+                      changed = True
+              if changed:
+                  json.dump(m, open(mf, "w"), indent=2)
+          print("cache-busted served manifests")
+          PY
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
