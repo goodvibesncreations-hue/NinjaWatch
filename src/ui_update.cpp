@@ -232,7 +232,8 @@ void drawProgress(TFT_eSPI& t, const char* head, uint32_t got, uint32_t total, u
     backButton(t, "CANCEL");
 }
 
-void drawFinishing(TFT_eSPI& t, const char* head, uint16_t c, bool restarting) {
+void drawFinishing(TFT_eSPI& t, const char* head, uint16_t c, bool restarting,
+                   const char* note = nullptr) {
     int y = 24;
     label(t, y, c, head);
     y += lineH(t) + 8;
@@ -243,6 +244,8 @@ void drawFinishing(TFT_eSPI& t, const char* head, uint16_t c, bool restarting) {
         y += lineH(t) + 4;
         para(t, y, Theme::AMBER,
              "When it comes back, leave it on for 30 seconds so it can confirm the new version.");
+    } else if (note) {
+        para(t, y, Theme::AMBER, note);
     }
 }
 
@@ -423,7 +426,13 @@ void drawWifi(TFT_eSPI& t) {
                          OtaWifi::percent(), "Keep the board powered and in range of your WiFi.");
             break;
         case OtaWifi::State::VERIFYING: drawFinishing(t, "CHECKING SIGNATURE...", Theme::AMBER, false); break;
-        case OtaWifi::State::DONE:      drawFinishing(t, "UPDATE INSTALLED", Theme::CYAN, true); break;
+        case OtaWifi::State::DONE:
+            if (OtaWifi::isMarauder())
+                drawFinishing(t, "MARAUDER UPDATED", Theme::CYAN, false,
+                              "No restart needed. Triple-click BOOT to switch to the new Marauder.");
+            else
+                drawFinishing(t, "UPDATE INSTALLED", Theme::CYAN, true);
+            break;
         case OtaWifi::State::FAILED:    drawFailed(t, OtaWifi::failureText(), OtaWifi::canTryAgain()); break;
         default: break;
     }

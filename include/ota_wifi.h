@@ -58,6 +58,8 @@ bool begin();
 // instead of NinjaWatch. The watch keeps running NinjaWatch; triple-click to
 // the freshly written Marauder when it is done.
 bool beginMarauder();
+// True while the current/last update is a Marauder (mar0) update, not NinjaWatch.
+bool isMarauder();
 // Leave update mode. Always false now -- the caller resumes detection itself.
 // (It used to answer true when the board had to restart to get Bluetooth
 // back; nothing is released any more, so nothing has to restart.)

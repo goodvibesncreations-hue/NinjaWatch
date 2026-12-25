@@ -1034,6 +1034,8 @@ bool beginMarauder() {
     return true;
 }
 
+bool isMarauder() { return s_marauder; }
+
 bool end() {
     if (s_state == State::OFF) return false;
     s_cancel = true;
