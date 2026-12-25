@@ -51,6 +51,13 @@ volatile Fail  s_fail    = Fail::NONE;
 volatile bool  s_install = false;
 volatile bool  s_cancel  = false;
 volatile bool  s_downloadStarted = false;
+// Marauder mode: the same Wi-Fi flow, but it fetches the Marauder image and
+// writes it into the mar0 slot (OtaCore foreign-slot install) instead of
+// updating NinjaWatch, and does not restart afterwards.
+bool           s_marauder = false;
+// The env string the Marauder image is signed for, and its partition label.
+static const char* const MAR_ENV   = "mar-watch206";
+static const char* const MAR_SLOT  = "mar0";
 volatile uint32_t s_rx   = 0;
 volatile uint32_t s_size = 0;
 
@@ -640,6 +647,25 @@ bool check() {
     uint8_t body[1024];
     size_t  len = 0;
     char file[48];
+
+    if (s_marauder) {
+        // Marauder has no manifest/version of ours to compare; just fetch its
+        // signature. The image's own integrity and our ECDSA check are the
+        // trust. Its env binding is MAR_ENV, not our build name.
+        snprintf(s_latest, sizeof s_latest, "Marauder");
+        snprintf(file, sizeof file, "marauder-%s.sig", OtaCore::buildName());
+        Reply r = getSmall(file, s_sig, sizeof s_sig, len);
+        if (r.got != Got::OK) { fail(failFor(r.got)); return false; }
+        if (len < 8 || len >= sizeof s_sig) {
+            Serial.printf("[ota] marauder signature: %u bytes\n", (unsigned)len);
+            fail(Fail::NOT_SIGNED);
+            return false;
+        }
+        s_sigLen = (uint8_t)len;
+        Serial.println("[ota] marauder signature fetched");
+        return true;
+    }
+
     snprintf(file, sizeof file, "manifest-%s.json", OtaCore::buildName());
     Reply r = getSmall(file, body, sizeof body - 1, len);
     if (r.got != Got::OK) { fail(failFor(r.got)); return false; }
@@ -826,7 +852,8 @@ void download() {
     s_rx = 0;
     OtaClient& c = *client();
     char file[48];
-    snprintf(file, sizeof file, "%s-firmware.bin", OtaCore::buildName());
+    if (s_marauder) snprintf(file, sizeof file, "marauder-%s.bin", OtaCore::buildName());
+    else            snprintf(file, sizeof file, "%s-firmware.bin", OtaCore::buildName());
         Serial.printf("[ota] heap before GET: %lu free, largest %lu\n", (unsigned long)ESP.getFreeHeap(), (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     const Reply r = getTries(c, file, STALL_TIMEOUT_MS, 3);
     const int size = (int)r.length;
@@ -838,7 +865,9 @@ void download() {
         fail(r.got == Got::OK ? Fail::NET_BLOCKED : failFor(r.got));
         return;
     }
-    Fail f = OtaCore::begin((uint32_t)size, s_sig, s_sigLen);
+    Fail f = s_marauder
+        ? OtaCore::beginForeign(MAR_SLOT, MAR_ENV, (uint32_t)size, s_sig, s_sigLen)
+        : OtaCore::begin((uint32_t)size, s_sig, s_sigLen);
     if (f != Fail::NONE) { c.stop(); fail(f); return; }
     s_size = (uint32_t)size;
         Serial.printf("[ota] heap after ota begin: %lu free, largest %lu\n", (unsigned long)ESP.getFreeHeap(), (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
@@ -901,6 +930,15 @@ void download() {
     if (s_rx != s_size) { OtaCore::abort(); snprintf(s_why, sizeof s_why, "%s", why); fail(Fail::TIMEOUT); return; }
 
     s_state = State::VERIFYING;
+    if (s_marauder) {
+        f = OtaCore::finishForeign();
+        if (f != Fail::NONE) { fail(f); return; }
+        s_state = State::DONE;
+        // NinjaWatch keeps running; the user triple-clicks to the new Marauder.
+        // No restart, so the radio is handed back the usual way on task exit.
+        Serial.println("[ota] marauder update done; triple-click BOOT to run it");
+        return;
+    }
     f = OtaCore::finish();
     if (f != Fail::NONE) { fail(f); return; }
     s_state = State::DONE;
@@ -963,6 +1001,7 @@ bool begin() {
     readSaved();
     s_fail = Fail::NONE;
     s_cancel = s_install = s_downloadStarted = false;
+    s_marauder = false;   // a plain begin() is a NinjaWatch update
     s_rx = s_size = 0;
     WiFi.mode(WIFI_STA);
 #if defined(CROWPANEL7)
@@ -982,6 +1021,16 @@ bool begin() {
     s_autoJoin = s_n > 0;
     startScan();
     Serial.println("[ota] wifi update mode: scanning");
+    return true;
+}
+
+// Same Wi-Fi flow, but it updates the Marauder slot (mar0) instead of
+// NinjaWatch. begin() clears s_marauder, so set it afterwards: check() and
+// download() run far later, in the update task, so there is no race.
+bool beginMarauder() {
+    if (!begin()) return false;
+    s_marauder = true;
+    Serial.println("[ota] wifi update mode: MARAUDER");
     return true;
 }
 

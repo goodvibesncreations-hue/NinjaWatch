@@ -129,6 +129,14 @@ uint32_t written();
 // success the caller restarts the board (restartSoon) when it has said so.
 Fail     finish();
 void     abort();
+// Foreign-slot install: write another program's signed image (e.g. Marauder)
+// into a named app partition. Reuses write() between begin and finish. No
+// version compare, no NVS bookkeeping, and the boot partition is left alone --
+// the triple-click switch boots the new program. env is the string the image
+// was signed for (e.g. "mar-watch206").
+Fail     beginForeign(const char* label, const char* env, uint32_t size,
+                      const uint8_t* sig, uint8_t sigLen);
+Fail     finishForeign();
 // Bench builds only: run the version marker scanner over a made-up image and
 // say what the installer would do with it. VERTEST <version> on the console.
 const char* testVersionDecision(const char* version);

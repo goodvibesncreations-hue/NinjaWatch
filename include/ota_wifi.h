@@ -54,6 +54,10 @@ static const uint8_t NET_MAX = 12;
 // Enter update mode and start a scan. The caller pauses detection first (see
 // DetectionEngine::startUpdateRadio). Refuses while the device is locked.
 bool begin();
+// Like begin(), but updates the Marauder program (mar0 slot) over Wi-Fi
+// instead of NinjaWatch. The watch keeps running NinjaWatch; triple-click to
+// the freshly written Marauder when it is done.
+bool beginMarauder();
 // Leave update mode. Always false now -- the caller resumes detection itself.
 // (It used to answer true when the board had to restart to get Bluetooth
 // back; nothing is released any more, so nothing has to restart.)

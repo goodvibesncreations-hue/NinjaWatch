@@ -4286,6 +4286,9 @@ static void enterLocked();
 static void lendFrameToDownload();
 static void restoreFrameBuffer();
 static bool beginWifiUpdate();
+#if defined(WATCH206)
+static bool beginMarauderUpdate();
+#endif
 // Every way home goes through here, which makes it the one place the lock has
 // to be honoured: while locked, "home" is the lock screen.
 // An ALERT opened from the desk's small card goes back to the desk when it
@@ -5078,6 +5081,20 @@ static bool beginWifiUpdate() {
     restoreFrameBuffer();
     return false;
 }
+
+#if defined(WATCH206)
+// The watch only: update the Marauder program (mar0 slot) over Wi-Fi. Same
+// radio hand-off as a NinjaWatch update; OtaWifi::beginMarauder() swaps in the
+// Marauder image and the foreign-slot installer.
+static bool beginMarauderUpdate() {
+    lendFrameToDownload();
+    engine.startUpdateRadio();
+    if (OtaWifi::beginMarauder()) return true;
+    engine.stopUpdateRadio();
+    restoreFrameBuffer();
+    return false;
+}
+#endif
 
 static void enterWifiPass(const char* ssid) {
     state = AppState::WIFI_PASS;
@@ -12606,6 +12623,13 @@ void loop() {
                             Theme::showToast("CAN'T START UPDATE", updateRefusedWhy(), Theme::AMBER);
                         }
                         break;
+#if defined(WATCH206)
+                    case UpdateHit::MARAUDER_START:
+                        if (!beginMarauderUpdate()) {
+                            Theme::showToast("CAN'T START UPDATE", updateRefusedWhy(), Theme::AMBER);
+                        }
+                        break;
+#endif
                     case UpdateHit::NETWORK: {
                         const OtaWifi::Net* n = OtaWifi::net((uint8_t)netIndex);
                         if (!n) break;

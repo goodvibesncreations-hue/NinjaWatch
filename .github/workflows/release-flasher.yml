@@ -384,6 +384,19 @@ jobs:
           # Every board that built, the C5s and the Tab5 included: they were
           # left out until v1.46.0, and a C5 found its update but no signature
           # beside it, so every WiFi update stopped on HTTP 404 (#121).
+          #
+          # The watch's Marauder companion rides NinjaWatch's own signed-update
+          # channel: NinjaWatch (running in nw0) pulls marauder-watch206.bin
+          # over Wi-Fi and writes it into the mar0 slot, verifying this
+          # signature first. Signed under its own env "mar-watch206" so it can
+          # never be mistaken for a NinjaWatch image, or vice versa.
+          if [ -f marauder-watch206.bin ]; then
+            python tools/sign_firmware.py --key "$RUNNER_TEMP/ota_key.pem" \
+              --env mar-watch206 --bin marauder-watch206.bin --out marauder-watch206.sig
+            echo "signed marauder-watch206.bin for mar-watch206"
+          else
+            echo "::warning::marauder-watch206.bin not present; no Marauder WiFi-update signature this run"
+          fi
           rm -f "$RUNNER_TEMP/ota_key.pem"
 
       - name: Stamp manifest versions
@@ -455,6 +468,7 @@ jobs:
             --notes-file ".github/release-notes/${{ env.TAG }}.md" \
             $(python tools/boards.py release-files) \
             $(ls *-firmware.sig 2>/dev/null) \
+            $(ls marauder-watch206.sig 2>/dev/null) \
             $(ls packs/*/*.PAK 2>/dev/null)
 
       - name: What a release would attach (dry run)
@@ -622,6 +636,12 @@ jobs:
             # page, manifest and <option>, rather than sit in the picker and
             # 404 when chosen. Checked: every manifest's files must be there.
             python tools/boards.py site _site
+            # The Marauder companion's signature is not named by any manifest
+            # (the flasher writes mar0 straight from the merged image), so
+            # boards.py does not copy it. NinjaWatch's over-the-air Marauder
+            # update fetches it from this host beside marauder-watch206.bin, so
+            # put it on the site by hand.
+            if [ -f marauder-watch206.sig ]; then cp marauder-watch206.sig _site/; fi
           fi
           mkdir -p _site/update
           cp web-flasher/update/index.html _site/update/index.html

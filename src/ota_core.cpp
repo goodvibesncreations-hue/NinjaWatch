@@ -533,6 +533,80 @@ Fail finish() {
     return Fail::NONE;
 }
 
+// ---- foreign-slot installer (another program, e.g. Marauder in mar0) --------
+//
+// NinjaWatch writes a DIFFERENT program's image into a named partition over
+// Wi-Fi. Same ECDSA trust as our own updates (the image is signed with the OTA
+// key, bound to its own env string), but:
+//   - no version compare: Marauder's versioning is its own and unrelated to
+//     ours, so verNewer() here would make no sense;
+//   - no NVS slot bookkeeping (v_/e_/try): those records are how WE track our
+//     two slots and confirm our own boots; Marauder does not take part;
+//   - we do NOT set the boot partition: NinjaWatch keeps running, and the
+//     triple-click switch boots the freshly written program when the user asks.
+// Shares the one installer state, so only one update runs at a time.
+Fail beginForeign(const char* label, const char* env, uint32_t size,
+                  const uint8_t* sig, uint8_t sigLen) {
+    abort();
+    const esp_partition_t* target =
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, label);
+    if (!target) return Fail::WRITE_ERROR;
+    if (size < 1024 || size > target->size) return Fail::TOO_BIG;
+    if (!sig || sigLen == 0 || sigLen > sizeof s_sig) return Fail::BAD_SIGNATURE;
+    Serial.printf("[ota] receiving %lu bytes of '%s' into %s\n",
+                  (unsigned long)size, env, target->label);
+    lock();
+    const esp_err_t e = esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &s_handle);
+    if (e == ESP_OK) {
+        s_target  = target;
+        s_open    = true;
+        s_size    = size;
+        s_written = 0;
+        memcpy(s_sig, sig, sigLen);
+        s_sigLen  = sigLen;
+        mbedtls_sha256_init(&s_sha);
+        sqw_sha256_starts(&s_sha, 0);
+        s_shaOpen = true;
+        static const char PREFIX[] = "SQWOTA1\n";
+        sqw_sha256_update(&s_sha, (const uint8_t*)PREFIX, sizeof PREFIX - 1);
+        sqw_sha256_update(&s_sha, (const uint8_t*)env, strlen(env));
+        sqw_sha256_update(&s_sha, (const uint8_t*)"\n", 1);
+    }
+    unlock();
+    if (e != ESP_OK) {
+        Serial.printf("[ota] esp_ota_begin(%s) failed: 0x%x\n", label, (unsigned)e);
+        return Fail::WRITE_ERROR;
+    }
+    return Fail::NONE;
+}
+
+Fail finishForeign() {
+    lock();
+    if (!s_open || s_written != s_size) { closeLocked(); unlock(); return Fail::DAMAGED; }
+    uint8_t hash[32];
+    sqw_sha256_finish(&s_sha, hash);
+    mbedtls_sha256_free(&s_sha);
+    s_shaOpen = false;
+    unlock();
+
+    const int rc = checkSignature(hash, s_sig, s_sigLen);
+    if (rc != 0) {
+        Serial.printf("[ota] foreign signature check failed (-0x%04x)\n", (unsigned)-rc);
+        abort();
+        return Fail::BAD_SIGNATURE;
+    }
+    lock();
+    esp_err_t e = esp_ota_end(s_handle);   // checks the image's own segments + hash
+    s_open = false;
+    unlock();
+    if (e != ESP_OK) {
+        Serial.printf("[ota] esp_ota_end(foreign) failed: 0x%x\n", (unsigned)e);
+        return e == ESP_ERR_OTA_VALIDATE_FAILED ? Fail::DAMAGED : Fail::WRITE_ERROR;
+    }
+    Serial.printf("[ota] foreign image written to %s\n", s_target ? s_target->label : "?");
+    return Fail::NONE;
+}
+
 #ifdef BENCH_TOOLS
 // Bench builds only: run the signature check against a REAL release.
 //

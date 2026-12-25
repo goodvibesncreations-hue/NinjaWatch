@@ -1,8 +1,9 @@
 # NinjaWatch + Critterlink + Marauder on the Waveshare ESP32-S3-Touch-AMOLED-
 # 2.06 watch (32 MB). One table for all three. Critterlink and NinjaWatch each
 # get two slots so they can update themselves over WiFi without touching the
-# other; Marauder gets one (it is reflashed through the switcher, not over our
-# WiFi update). Critterlink's save area stays at 0x310000, so critters survive
+# other; Marauder gets one slot, which NinjaWatch writes over WiFi (UPDATE
+# MARAUDER on the update screen) -- it keeps running while it does, then the
+# user triple-clicks to the new Marauder. Critterlink's save area stays at 0x310000, so critters survive
 # the move to this table. Triple-click BOOT cycles through whichever programs
 # are installed (src/watch206.cpp).
 #

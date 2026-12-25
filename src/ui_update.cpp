@@ -25,6 +25,9 @@ int rowH()  { return Theme::large() ? 30 : 24; }
 struct Geom {
     int x, w;                          // the wide buttons
     int wifiY, btY, squadY, switchY;
+#if defined(WATCH206)
+    int marauderY;                     // the watch: UPDATE MARAUDER, above WiFi
+#endif
     int backX, backY, backW;
 };
 
@@ -49,6 +52,10 @@ Geom geom(TFT_eSPI& t) {
     g.btY     = above;
     if (OtaBle::available()) above -= btnH() + 8;
     g.wifiY   = above;
+#if defined(WATCH206)
+    above -= btnH() + 8;
+    g.marauderY = above;   // one slot above UPDATE OVER WIFI
+#endif
     return g;
 }
 
@@ -155,6 +162,9 @@ void drawMenu(TFT_eSPI& t) {
 
 #if !defined(STICKS3)   // the StickS3 has no way to type a WiFi password: Bluetooth only
     Theme::drawWin95Button(t, g.x, g.wifiY, g.w, btnH(), "UPDATE OVER WIFI", false);
+#endif
+#if defined(WATCH206)
+    Theme::drawWin95Button(t, g.x, g.marauderY, g.w, btnH(), "UPDATE MARAUDER (WIFI)", false);
 #endif
     if (OtaBle::available())
         Theme::drawWin95Button(t, g.x, g.btY,   g.w, btnH(), "UPDATE OVER BLUETOOTH (BETA)", false);
@@ -528,6 +538,9 @@ UpdateHit uiUpdateHitTest(TFT_eSPI& t, int x, int y, int* netIndex) {
             }
 #if !defined(STICKS3)
             if (in(x, y, g.x, g.wifiY, g.w, btnH())) return UpdateHit::WIFI_START;
+#if defined(WATCH206)
+            if (in(x, y, g.x, g.marauderY, g.w, btnH())) return UpdateHit::MARAUDER_START;
+#endif
 #endif
             if (OtaBle::available() && in(x, y, g.x, g.btY, g.w, btnH())) return UpdateHit::BT_START;
 #if SQUACH_MESH
