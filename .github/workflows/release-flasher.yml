@@ -747,16 +747,22 @@ jobs:
           import json, glob, os
           run_ver = "${{ env.VERSION }}"
           for mf in glob.glob("_site/manifest-*.json") + glob.glob("_site/*/manifest-*.json"):
-              m = json.load(open(mf))
-              ver = str(m.get("version") or run_ver)
-              changed = False
-              for b in m.get("builds", []):
-                  for part in b.get("parts", []):
-                      base = part["path"].split("?", 1)[0]
-                      part["path"] = base + "?v=" + ver
-                      changed = True
-              if changed:
-                  json.dump(m, open(mf, "w"), indent=2)
+              try:
+                  m = json.load(open(mf))
+                  if not isinstance(m, dict) or not isinstance(m.get("builds"), list):
+                      continue   # not an ESP Web Tools manifest (e.g. a board index list)
+                  ver = str(m.get("version") or run_ver)
+                  changed = False
+                  for b in m["builds"]:
+                      for part in b.get("parts", []):
+                          base = part["path"].split("?", 1)[0]
+                          part["path"] = base + "?v=" + ver
+                          changed = True
+                  if changed:
+                      json.dump(m, open(mf, "w"), indent=2)
+              except Exception as e:
+                  # Cache-busting is a convenience; never let it block the deploy.
+                  print("::warning::skipped %s: %s" % (mf, e))
           print("cache-busted served manifests")
           PY
 
