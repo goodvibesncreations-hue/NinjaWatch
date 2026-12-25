@@ -14,7 +14,7 @@
 #   0x0650000    4 MB  nw0        NinjaWatch
 #   0x0A50000    4 MB  nw1        NinjaWatch
 #   0x0E50000    4 MB  mar0       Marauder (or any third program)
-#   0x1250000 13.5 MB  storage    spare
+#   0x1250000 13.5 MB  spiffs     Marauder's files; spare for the others
 #   0x1FD0000  128 KB  (free)     NinjaWatch's black box (blackbox.cpp)
 #   0x1FF0000   64 KB  coredump
 #
@@ -27,5 +27,5 @@ app1,     app,  ota_1,   0x350000,  0x300000,
 nw0,      app,  ota_2,   0x650000,  0x400000,
 nw1,      app,  ota_3,   0xA50000,  0x400000,
 mar0,     app,  ota_4,   0xE50000,  0x400000,
-storage,  data, spiffs,  0x1250000, 0xD80000,
+spiffs,   data, spiffs,  0x1250000, 0xD80000,
 coredump, data, coredump,0x1FF0000, 0x10000,

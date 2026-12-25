@@ -412,6 +412,15 @@ jobs:
           for p in ["web-flasher/manifest-%s.json" % e for e in envs]:
               m = json.load(open(p))
               m["version"] = "${{ env.VERSION }}"
+              # Cache-bust every part: GitHub Pages serves the file ignoring the
+              # query string, but the browser and the Pages CDN treat a new ?v=
+              # as a new URL, so a reflash right after a release never serves the
+              # previous build's bytes (which once read as "nothing changed").
+              ver = "${{ env.VERSION }}"
+              for _b in m.get("builds", []):
+                  for _part in _b.get("parts", []):
+                      _base = _part["path"].split("?", 1)[0]
+                      _part["path"] = _base + "?v=" + ver
               if name: m["release_name"] = name
               else:    m.pop("release_name", None)
               if news: m["whats_new"] = news
