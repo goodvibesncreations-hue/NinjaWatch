@@ -152,7 +152,7 @@ void uiDiagnosticsTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, co
     {
         Preferences d;
         if (d.begin("nwdiag", true)) {
-            uint16_t mboot = d.getUShort("mboot", 0);
+            uint32_t mboot = d.getUInt("mboot", 0);
             if (mboot > 0) {
                 char mrst[16] = "?", mver[16] = "?";
                 d.getString("mrst", mrst, sizeof mrst);
