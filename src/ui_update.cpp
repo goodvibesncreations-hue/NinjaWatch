@@ -427,10 +427,14 @@ void drawWifi(TFT_eSPI& t) {
             break;
         case OtaWifi::State::VERIFYING: drawFinishing(t, "CHECKING SIGNATURE...", Theme::AMBER, false); break;
         case OtaWifi::State::DONE:
+#if defined(WATCH206)
+            // The Marauder slot update is a watch-only feature; isMarauder()
+            // only exists in the watch's ota_wifi build (not the sim or tab5).
             if (OtaWifi::isMarauder())
                 drawFinishing(t, "MARAUDER UPDATED", Theme::CYAN, false,
                               "No restart needed. Triple-click BOOT to switch to the new Marauder.");
             else
+#endif
                 drawFinishing(t, "UPDATE INSTALLED", Theme::CYAN, true);
             break;
         case OtaWifi::State::FAILED:    drawFailed(t, OtaWifi::failureText(), OtaWifi::canTryAgain()); break;
