@@ -8,6 +8,31 @@
 #endif
 #include <Arduino.h>
 #include <stdarg.h>
+#include <Preferences.h>   // read Marauder's "nwdiag" crash crumb
+#include <string.h>
+
+// Marauder scan-mode numbers (esp32_marauder WiFiScan.h) -> short names, so a
+// Marauder hang/crash shows WHAT it was doing, not a bare number.
+static const char* marScanName(uint8_t m) {
+    switch (m) {
+        case 0:  return "idle/menu";
+        case 1:  return "Probe Sniff";
+        case 2:  return "AP Scan";
+        case 4:  return "EAPOL";
+        case 5:  return "Deauth Sniff";
+        case 6:  return "Sniff All";
+        case 7:  return "Packet Monitor";
+        case 25: return "Raw Capture";
+        case 26: return "Station Sniff";
+        case 29: return "Signal Monitor";
+        case 46: return "Chan Analyzer";
+        case 48: return "Packet Rate";
+        default: break;
+    }
+    static char buf[12];
+    snprintf(buf, sizeof buf, "mode %u", (unsigned)m);
+    return buf;
+}
 #if defined(CYD_GPS)
 #include "sd_row.h"   // degreesText() for the FIX line
 #endif
@@ -120,6 +145,30 @@ void uiDiagnosticsTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, co
     }
     y = drawLine(t, y, Theme::CYAN, "HEAP:", "%lu free / %lu largest",
                  (unsigned long)info.freeHeap, (unsigned long)info.largestBlock);
+    // Marauder writes a crumb into shared "nwdiag" NVS on each of its boots and
+    // whenever its scan changes. It reboots into itself after a crash, so this
+    // is the only place a Marauder crash becomes visible: switch to NinjaWatch,
+    // open Diagnostics, read it here.
+    {
+        Preferences d;
+        if (d.begin("nwdiag", true)) {
+            uint16_t mboot = d.getUShort("mboot", 0);
+            if (mboot > 0) {
+                char mrst[16] = "?", mver[16] = "?";
+                d.getString("mrst", mrst, sizeof mrst);
+                d.getString("mver", mver, sizeof mver);
+                uint8_t  mmode = d.getUChar("mmode", 0);
+                uint32_t mheap = d.getUInt("mheap", 0);
+                const bool crashed = !strcmp(mrst, "PANIC") || strstr(mrst, "WDT") || !strcmp(mrst, "BROWN");
+                const uint16_t col = crashed ? Theme::RED : Theme::GREEN;
+                y = drawLine(t, y, col, "MARAUDER:", "%s rst:%s b#%u%s",
+                             mver, mrst, (unsigned)mboot, crashed ? "  CRASH" : "");
+                y = drawLine(t, y, col, "  WAS ON:", "%s, %lu heap",
+                             marScanName(mmode), (unsigned long)mheap);
+            }
+            d.end();
+        }
+    }
 #if defined(CYD_GPS)
     if (info.gpsShown) {
         if (info.gpsGood == 0)
