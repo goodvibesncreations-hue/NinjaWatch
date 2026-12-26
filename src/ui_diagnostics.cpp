@@ -159,12 +159,18 @@ void uiDiagnosticsTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, co
                 d.getString("mver", mver, sizeof mver);
                 uint8_t  mmode = d.getUChar("mmode", 0);
                 uint32_t mheap = d.getUInt("mheap", 0);
+                char mwhere[24] = "";
+                d.getString("mwhere", mwhere, sizeof mwhere);
                 const bool crashed = !strcmp(mrst, "PANIC") || strstr(mrst, "WDT") || !strcmp(mrst, "BROWN");
                 const uint16_t col = crashed ? Theme::RED : Theme::GREEN;
                 y = drawLine(t, y, col, "MARAUDER:", "%s rst:%s b#%u%s",
                              mver, mrst, (unsigned)mboot, crashed ? "  CRASH" : "");
                 y = drawLine(t, y, col, "  WAS ON:", "%s, %lu heap",
                              marScanName(mmode), (unsigned long)mheap);
+                // On a crash, Marauder also leaves the exact screen/menu it died
+                // on (RTC-RAM breadcrumb). Show it so we see the crashing view.
+                if (crashed && mwhere[0])
+                    y = drawLine(t, y, col, "  CRASH AT:", "%s", mwhere);
             }
             d.end();
         }
