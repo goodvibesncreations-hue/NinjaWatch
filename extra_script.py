@@ -65,11 +65,13 @@ def _lto(env, node):
         cxx = [f for f in cxx if not f.startswith("-std=")] + ["-std=gnu++17"]
     return env.Object(node, CCFLAGS=env["CCFLAGS"] + ["-flto", "-ffat-lto-objects"],
                       CXXFLAGS=cxx)
-# watch206 builds with exceptions on (microReticulum needs them). LTO + the
-# exception unwind code in this old toolchain's libgcc puts _Unwind_RaiseException
-# out of call8 range ("dangerous relocation") in a binary this large, so LTO is
-# left off for this env. lto_post.py skips it too.
-if env["PIOENV"] != "watch206":
+# Boards that host a Reticulum node build with exceptions on (microReticulum
+# needs them). LTO + the exception unwind code in this old toolchain's libgcc
+# puts _Unwind_RaiseException out of call8 range ("dangerous relocation") in a
+# binary this large, so LTO is left off for these envs. lto_post.py skips them
+# too. Keep this set in sync with the envs that reference [ret] in platformio.ini.
+_RET_ENVS = ("watch206", "tdeck-plus")
+if env["PIOENV"] not in _RET_ENVS:
     env.AddBuildMiddleware(_lto, "*")
     env.Append(LINKFLAGS=["-flto", "-Os", "-ffat-lto-objects"])
 else:

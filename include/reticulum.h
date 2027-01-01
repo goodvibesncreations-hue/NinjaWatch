@@ -28,5 +28,13 @@ bool running();
 // the node has started. For the Diagnostics screen.
 const char* address();
 
+#if defined(SQUACH_LORA)
+// Turn the LoRa interface on or off. Off by default, because the radio is shared
+// with the multi-protocol sniffer; enabling it claims the radio for Reticulum.
+// A future menu/NVS setting drives this.
+void loraEnable(bool on);
+bool loraRunning();
+#endif
+
 }  // namespace Ret
 #endif

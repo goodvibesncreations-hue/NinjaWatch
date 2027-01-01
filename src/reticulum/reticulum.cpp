@@ -31,6 +31,10 @@
 #include "UDPInterface.h"
 #include <microReticulum.h>
 
+#if defined(SQUACH_LORA)
+#include "lora_rns.h"
+#endif
+
 namespace Ret {
 
 namespace {
@@ -45,6 +49,16 @@ RNS::Destination s_destination({RNS::Type::NONE});
 bool     s_started     = false;
 uint32_t s_lastAnnounce = 0;
 char     s_addr[33]    = "";   // destination hash as hex, for the UI/diagnostics
+
+#if defined(SQUACH_LORA)
+// LoRa transport. Off by default: the radio is shared with the multi-protocol
+// sniffer, so Reticulum-LoRa only claims it when the user turns it on (a future
+// menu/NVS toggle). When enabled it is registered alongside the UDP interface
+// and serviced by the same RNS loop.
+RNS::Interface s_lora({RNS::Type::NONE});
+bool           s_loraEnabled = false;
+bool           s_loraUp      = false;
+#endif
 
 // How often to re-announce our destination so the network keeps a path to us.
 const uint32_t ANNOUNCE_INTERVAL_MS = 120000;  // 2 minutes
@@ -86,9 +100,18 @@ void onPacket(const RNS::Bytes& data, const RNS::Packet& packet) {
     Serial.printf("[reticulum] packet: \"%s\"\n", data.toString().c_str());
 }
 
+// Whether at least one transport can run right now (WiFi up, or LoRa enabled).
+bool anyTransportReady() {
+    if (WiFi.status() == WL_CONNECTED) return true;
+#if defined(SQUACH_LORA)
+    if (s_loraEnabled) return true;
+#endif
+    return false;
+}
+
 void startIfReady() {
     if (s_started) return;
-    if (WiFi.status() != WL_CONNECTED) return;    // the UDP interface rides existing WiFi
+    if (!anyTransportReady()) return;
 
     try {
         // Filesystem (no-op: keeps RNS happy, stores nothing).
@@ -96,16 +119,29 @@ void startIfReady() {
         fs.init();
         RNS::Utilities::OS::register_filesystem(fs);
 
-        // UDP interface on the local network (broadcast discovery, port 4242).
-        s_udp = new UDPInterface();
-        s_udp.mode(RNS::Type::Interface::MODE_GATEWAY);
-        RNS::Transport::register_interface(s_udp);
-        s_udp.start();
-
-        // The stack itself. This watch is an endpoint, not a transport relay.
+        // The stack itself. This node is an endpoint, not a transport relay.
         s_reticulum = RNS::Reticulum();
         s_reticulum.transport_enabled(false);
         s_reticulum.start();
+
+        // UDP interface on the local network (broadcast discovery, port 4242),
+        // when WiFi is up.
+        if (WiFi.status() == WL_CONNECTED) {
+            s_udp = new UDPInterface();
+            s_udp.mode(RNS::Type::Interface::MODE_GATEWAY);
+            RNS::Transport::register_interface(s_udp);
+            s_udp.start();
+        }
+
+#if defined(SQUACH_LORA)
+        // LoRa interface over the shared radio, only when explicitly enabled.
+        if (s_loraEnabled && !s_loraUp) {
+            s_lora = new LoRaRNSInterface();
+            RNS::Transport::register_interface(s_lora);
+            s_lora.start();
+            s_loraUp = true;
+        }
+#endif
 
         // Persistent identity + our destination.
         s_identity = loadOrCreateIdentity();
@@ -139,11 +175,12 @@ void loop() {
     startIfReady();
     if (!s_started) return;
 
-    // If WiFi dropped, pause until it returns rather than spinning in the stack.
-    if (WiFi.status() != WL_CONNECTED) return;
+    // Pause only if no transport is live (WiFi dropped and LoRa is off), rather
+    // than spinning in the stack with nowhere to send.
+    if (!anyTransportReady()) return;
 
     try {
-        s_reticulum.loop();
+        s_reticulum.loop();   // also services registered interfaces (UDP, LoRa)
 
         const uint32_t now = millis();
         if (s_destination && (s_lastAnnounce == 0 || now - s_lastAnnounce >= ANNOUNCE_INTERVAL_MS)) {
@@ -159,6 +196,33 @@ void loop() {
 bool running() { return s_started; }
 
 const char* address() { return s_addr; }
+
+#if defined(SQUACH_LORA)
+void loraEnable(bool on) {
+    s_loraEnabled = on;
+    try {
+        if (on && s_started && !s_loraUp) {
+            // Core already up (e.g. via WiFi): attach the LoRa interface now.
+            s_lora = new LoRaRNSInterface();
+            RNS::Transport::register_interface(s_lora);
+            s_lora.start();
+            s_loraUp = true;
+        } else if (!on && s_loraUp) {
+            // Hand the radio back to the sniffer.
+            RNS::Transport::deregister_interface(s_lora);
+            s_lora.stop();
+            s_lora = RNS::Interface({RNS::Type::NONE});
+            s_loraUp = false;
+        }
+    }
+    catch (const std::exception& e) {
+        Serial.printf("[reticulum-lora] enable(%d): %s\n", on ? 1 : 0, e.what());
+    }
+    // If the core is not up yet, turning it on takes effect on the next loop via
+    // startIfReady(), which brings the core up even without WiFi.
+}
+bool loraRunning() { return s_loraUp; }
+#endif
 
 }  // namespace Ret
 
