@@ -511,6 +511,7 @@ static void drawCrashCard(TFT_eSPI& t) {
 #include "ui_lorachat.h"
 #include "ui_lorahome.h"
 #include "ui_lorasettings.h"
+#include "reticulum.h"      // Reticulum node (watch206 only; no-op header elsewhere)
 #endif
 
 // Two CYD board variants are supported from this one firmware:
@@ -7839,6 +7840,9 @@ void setup() {
 #if SQW_BOOT_POWEROFF
     bootStage(10);
 #endif
+#if defined(SQW_RETICULUM)
+    Ret::begin();   // node bring-up is lazy; actual start happens once WiFi is up
+#endif
 }
 
 // ---- PRIM: what each drawing primitive costs on the real sprite ----
@@ -9416,6 +9420,9 @@ void loop() {
 #endif
 #if defined(WATCH206)
     Watch206::poll(millis());   // the bands, the battery and BOOT's triple click to Critterlink
+#endif
+#if defined(SQW_RETICULUM)
+    Ret::loop();   // service the Reticulum stack; self-starts when WiFi is available
 #endif
 #if defined(WIO_TRACKER_L2_PRO) || defined(WATCH206)
     if (QspiPanel::wakePressed(millis())) {

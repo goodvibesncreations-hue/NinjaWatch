@@ -1,16 +1,32 @@
 // NinjaWatch — Reticulum Network Stack (microReticulum) integration.
 //
-// Stage 1 is only a feasibility gate: confirm the microReticulum C++ stack
-// compiles and links against the pinned espressif32@6.5.0 toolchain
-// (arduino-esp32 2.0.14, GCC 8.4.0) and fits the 4 MB nw slot. The real node
-// bring-up — a persistent identity, a WiFi interface, announces and LXMF —
-// follows in later stages. Everything here is compiled only when SQW_RETICULUM
-// is defined (watch206 today), and reticulum.cpp is excluded from every other
-// board's build via build_src_filter in platformio.ini.
+// Staged build:
+//   1 (done)  — prove the stack compiles/links/fits on watch206.
+//   2 (here)  — a real node over WiFi: persistent identity (NVS), a UDP
+//               interface, a destination, and periodic announces.
+//   3         — bridge RNS to the LoRa radio on boards that have one.
+//   4         — LXMF messaging + UI.
+//
+// Everything is compiled only when SQW_RETICULUM is defined (watch206 today);
+// src/reticulum/ is excluded from every other board in platformio.ini.
 #pragma once
 #if defined(SQW_RETICULUM)
 namespace Ret {
-// Present so later stages have a call site; stage 1 does nothing at runtime.
+
+// Call once from setup(). Bring-up itself is lazy and happens in loop() once
+// WiFi is available, so this is safe to call before the network is up.
 void begin();
-}
+
+// Call every main loop. Drives the RNS stack, starts it when WiFi first comes
+// up, and re-announces the node periodically. Cheap and safe to call always.
+void loop();
+
+// True once the node is up and announcing.
+bool running();
+
+// The node's Reticulum destination address (hash) as a hex string, or "" until
+// the node has started. For the Diagnostics screen.
+const char* address();
+
+}  // namespace Ret
 #endif
