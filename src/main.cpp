@@ -4941,7 +4941,7 @@ static const char* updateRefusedWhy() {
 }
 
 static void startNudgedUpdate() {
-    s_auto = {};
+    s_auto = decltype(s_auto){};   // value-reset; `= {}` on an unnamed struct is ill-formed in C++17
     if (!OtaWifi::hasSaved())
         s_auto.haveCreds = MeshTalk::takeNudgeWifi(s_nudge, s_auto.ssid, s_auto.pass);
     if (!OtaWifi::hasSaved() && !s_auto.haveCreds) {
