@@ -511,8 +511,8 @@ static void drawCrashCard(TFT_eSPI& t) {
 #include "ui_lorachat.h"
 #include "ui_lorahome.h"
 #include "ui_lorasettings.h"
-#include "reticulum.h"      // Reticulum node (watch206 only; no-op header elsewhere)
 #endif
+#include "reticulum.h"      // Reticulum node (watch206 only; no-op header elsewhere)
 
 // Two CYD board variants are supported from this one firmware:
 //   - jczn_2432s028r (original): resistive XPT2046 touch on its own
