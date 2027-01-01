@@ -10,6 +10,7 @@
 // Everything is compiled only when SQW_RETICULUM is defined (watch206 today);
 // src/reticulum/ is excluded from every other board in platformio.ini.
 #pragma once
+#include <cstdint>
 #if defined(SQW_RETICULUM)
 namespace Ret {
 
