@@ -68,6 +68,60 @@ const uint32_t ANNOUNCE_INTERVAL_MS = 120000;  // 2 minutes
 const char* APP_NAME = "ninjawatch";
 const char* ASPECT   = "node";
 
+// --- Peer discovery + messaging ---------------------------------------------
+// Other NinjaWatch Reticulum nodes we have heard announce, found via an announce
+// handler filtered to our own aspect. This is NinjaWatch-to-NinjaWatch, not LXMF
+// (no C++ LXMF exists yet); Sideband/NomadNet interop would be a later port.
+struct Peer {
+    RNS::Identity identity{RNS::Type::NONE};
+    char     hash[33] = "";
+    char     name[24] = "";
+    uint32_t lastSeen = 0;
+    bool     used     = false;
+};
+const int MAX_PEERS = 8;
+Peer      s_peers[MAX_PEERS];
+int       s_peerCount = 0;
+
+// Last received text message (for the UI/diagnostics).
+char      s_lastMsg[64]     = "";
+uint32_t  s_msgCount        = 0;
+
+void notePeer(const RNS::Bytes& hash, const RNS::Identity& id, const RNS::Bytes& app_data) {
+    String hhex = hash.toHex().c_str();
+    if (hhex == s_addr) return;                      // ignore our own announce
+    for (int i = 0; i < MAX_PEERS; i++)              // already known? refresh it
+        if (s_peers[i].used && hhex == s_peers[i].hash) { s_peers[i].lastSeen = millis(); return; }
+
+    int slot = -1; uint32_t oldest = 0xFFFFFFFFu;    // free slot, else the stalest
+    for (int i = 0; i < MAX_PEERS; i++) {
+        if (!s_peers[i].used) { slot = i; break; }
+        if (s_peers[i].lastSeen < oldest) { oldest = s_peers[i].lastSeen; slot = i; }
+    }
+    if (slot < 0) return;
+    if (!s_peers[slot].used) { s_peers[slot].used = true; s_peerCount++; }
+    s_peers[slot].identity = id;
+    strncpy(s_peers[slot].hash, hhex.c_str(), 32); s_peers[slot].hash[32] = 0;
+    String nm = app_data.toString().c_str();
+    strncpy(s_peers[slot].name, nm.c_str(), sizeof(s_peers[slot].name) - 1);
+    s_peers[slot].name[sizeof(s_peers[slot].name) - 1] = 0;
+    s_peers[slot].lastSeen = millis();
+    Serial.printf("[reticulum] peer: %s (%s)\n", s_peers[slot].name, s_peers[slot].hash);
+}
+
+// Records NinjaWatch peers as they announce (filtered to our aspect).
+class NodeAnnounceHandler : public RNS::AnnounceHandler {
+public:
+    NodeAnnounceHandler() : RNS::AnnounceHandler("ninjawatch.node") {}
+    virtual void received_announce(const RNS::Bytes& destination_hash,
+                                   const RNS::Identity& announced_identity,
+                                   const RNS::Bytes& app_data) override {
+        try { notePeer(destination_hash, announced_identity, app_data); }
+        catch (const std::exception& e) { Serial.printf("[reticulum] announce: %s\n", e.what()); }
+    }
+};
+RNS::HAnnounceHandler s_announceHandler{nullptr};
+
 // Load the node's identity from NVS, or create one and save it. Storing the
 // 64-byte private key (X25519 + Ed25519) in NVS keeps the watch's Reticulum
 // address stable across firmware updates, since NVS is never rewritten by an
@@ -94,10 +148,13 @@ RNS::Identity loadOrCreateIdentity() {
     return id;
 }
 
-// Incoming data addressed to our destination. Stage 4 (LXMF) gives this real
-// meaning; for now it just proves the node is reachable.
+// A text message addressed to our destination from another NinjaWatch node.
 void onPacket(const RNS::Bytes& data, const RNS::Packet& packet) {
-    Serial.printf("[reticulum] packet: \"%s\"\n", data.toString().c_str());
+    String txt = data.toString().c_str();
+    strncpy(s_lastMsg, txt.c_str(), sizeof(s_lastMsg) - 1);
+    s_lastMsg[sizeof(s_lastMsg) - 1] = 0;
+    s_msgCount++;
+    Serial.printf("[reticulum] msg: \"%s\"\n", s_lastMsg);
 }
 
 // Whether at least one transport can run right now (WiFi up, or LoRa enabled).
@@ -154,6 +211,11 @@ void startIfReady() {
         strncpy(s_addr, s_destination.hash().toHex().c_str(), sizeof(s_addr) - 1);
         s_addr[sizeof(s_addr) - 1] = 0;
 
+        // Listen for other NinjaWatch nodes announcing, so the node discovers
+        // peers as well as advertising itself.
+        s_announceHandler = RNS::HAnnounceHandler(new NodeAnnounceHandler());
+        RNS::Transport::register_announce_handler(s_announceHandler);
+
         s_started = true;
         s_lastAnnounce = 0;   // announce promptly on the next loop
         Serial.printf("[reticulum] up as %s\n", s_addr);
@@ -196,6 +258,39 @@ void loop() {
 bool running() { return s_started; }
 
 const char* address() { return s_addr; }
+
+bool wifiUp() { return s_started && WiFi.status() == WL_CONNECTED; }
+
+int peerCount() { return s_peerCount; }
+
+const char* peerName(int i) {
+    return (i >= 0 && i < MAX_PEERS && s_peers[i].used) ? s_peers[i].name : "";
+}
+
+const char* peerHash(int i) {
+    return (i >= 0 && i < MAX_PEERS && s_peers[i].used) ? s_peers[i].hash : "";
+}
+
+const char* lastMessage() { return s_lastMsg; }
+uint32_t    messageCount() { return s_msgCount; }
+
+bool sendText(int i, const char* text) {
+    if (!s_started || i < 0 || i >= MAX_PEERS || !s_peers[i].used) return false;
+    try {
+        // Address the peer's identity directly and send one packet. Single-packet
+        // RNS messages are encrypted to the peer; this is NinjaWatch-to-NinjaWatch,
+        // not LXMF.
+        RNS::Destination out(s_peers[i].identity, RNS::Type::Destination::OUT,
+                             RNS::Type::Destination::SINGLE, APP_NAME, ASPECT);
+        RNS::Packet pkt(out, RNS::bytesFromString(text));
+        pkt.send();
+        return true;
+    }
+    catch (const std::exception& e) {
+        Serial.printf("[reticulum] send: %s\n", e.what());
+        return false;
+    }
+}
 
 #if defined(SQUACH_LORA)
 void loraEnable(bool on) {

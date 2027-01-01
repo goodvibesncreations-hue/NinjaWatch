@@ -5,6 +5,7 @@
 #include "detection.h"
 #if SQUACH_MESH
 #include "meshtalk.h"
+#include "reticulum.h"   // Reticulum node status (watch206 only)
 #endif
 #include <Arduino.h>
 #include <stdarg.h>
@@ -337,6 +338,22 @@ void uiDiagnosticsTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, co
         y = drawLine(t, y, Theme::VAPOR_PINK, "FLUSHED:", "%lu KB total, %lu B last (x%lu)",
                      (unsigned long)(fs.totalFreed / 1024), (unsigned long)fs.lastFreed,
                      (unsigned long)fs.count);
+    }
+#endif
+
+#if defined(SQW_RETICULUM)
+    {
+        const uint16_t rc = Ret::running() ? Theme::GREEN : Theme::CYAN;
+        if (Ret::running()) {
+            char a[11] = "";
+            strncpy(a, Ret::address(), 10); a[10] = 0;   // first 10 hex of the address
+            y = drawLine(t, y, rc, "RETICULUM:", "%s wifi:%s peers:%d",
+                         a, Ret::wifiUp() ? "up" : "off", Ret::peerCount());
+            if (Ret::messageCount() > 0)
+                y = drawLine(t, y, rc, "  LAST MSG:", "%s", Ret::lastMessage());
+        } else {
+            y = drawLine(t, y, rc, "RETICULUM:", "waiting for wifi");
+        }
     }
 #endif
 
